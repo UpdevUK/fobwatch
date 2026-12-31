@@ -17,9 +17,6 @@ mod upcoming;
 
 use laravel::container::Registrar;
 use laravel::http::MiddlewareGroup;
-use laravel::lang;
-use laravel::prelude::*;
-use laravel::validation::{InvalidInput, ValidationError};
 
 use self::access::sender;
 use crate::FobwatchConfig;
@@ -67,24 +64,4 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
             route.post("/theme", theme::store);
         });
     });
-}
-
-/// Goes back to the page that the request came from, and says there what happened.
-fn back_with(result: Result<String, ValidationError>) -> laravel::Result<Redirect> {
-    match result {
-        Ok(done) => Ok(Redirect::back().with(DONE, done)),
-        Err(ValidationError::Invalid(problems)) => Ok(Redirect::back().with(PROBLEM, in_words(&problems))),
-        Err(ValidationError::Failed(error)) => Err(error),
-    }
-}
-
-/// All messages of what was refused, one after the other.
-fn in_words(problems: &InvalidInput) -> String {
-    let messages: Vec<String> = problems
-        .errors()
-        .iter()
-        .flat_map(|(_, messages)| messages.iter().map(|message| lang::get!(message.as_str())))
-        .collect();
-
-    messages.join(" ")
 }

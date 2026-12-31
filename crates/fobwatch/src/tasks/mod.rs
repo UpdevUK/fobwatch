@@ -50,19 +50,29 @@ pub(crate) async fn check(settings: TaskSettings) -> Result<TaskSettings, Valida
 pub(crate) fn cannot_run(command: &str, arguments: &Arguments) -> Option<String> {
     let mut problems = InvalidInput::new();
     check::command(command, arguments, &mut problems);
+
+    Some(in_words(&problems)).filter(|words| !words.is_empty())
+}
+
+/// All messages about what was refused, one after the other. Away from its field, the message about an argument has to
+/// name it.
+pub(crate) fn in_words(problems: &InvalidInput) -> String {
     let messages: Vec<String> = problems
         .errors()
         .iter()
         .flat_map(|(field, messages)| {
             let argument = field.strip_prefix("arguments.");
-            messages.iter().map(move |message| match argument {
-                Some(name) => format!("{name}: {message}"),
-                None => message.clone(),
+            messages.iter().map(move |message| {
+                let message = laravel::lang::get!(message.as_str());
+                match argument {
+                    Some(name) => format!("{name}: {message}"),
+                    None => message,
+                }
             })
         })
         .collect();
 
-    (!messages.is_empty()).then(|| messages.join(" "))
+    messages.join(" ")
 }
 
 /// Creates a task.

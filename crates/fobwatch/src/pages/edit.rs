@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use super::form::{ArgumentsForm, Shown, TaskForm, TimingForm, by_field, show_arguments};
 use super::layout::Layout;
-use super::{DONE, PROBLEM, in_words, sender, task, tasks as list};
+use super::{DONE, PROBLEM, sender, task, tasks as list};
 use crate::commands::Catalogue;
 use crate::models::{Run, Task};
 use crate::outlook::{Next, Starts};
@@ -109,7 +109,9 @@ pub async fn destroy(Params(task): Params<i64>, request: Request) -> laravel::Re
             lang::get!("“:task” and its history are deleted.", task = description),
         )),
         // A listener of the application can refuse it.
-        Err(ValidationError::Invalid(problems)) => Ok(redirect!(confirm, task).with(PROBLEM, in_words(&problems))),
+        Err(ValidationError::Invalid(problems)) => {
+            Ok(redirect!(confirm, task).with(PROBLEM, tasks::in_words(&problems)))
+        }
         Err(ValidationError::Failed(error)) => Err(error),
     }
 }
@@ -146,7 +148,7 @@ pub async fn preview(request: Request) -> laravel::Result<View> {
         "fobwatch::tasks.preview",
         data! {
             schedule => timing.map(|timing| timing.to_string()),
-            zone, runs, problem => in_words(&problems),
+            zone, runs, problem => tasks::in_words(&problems),
         },
     ))
 }

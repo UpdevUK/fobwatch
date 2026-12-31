@@ -332,7 +332,7 @@ async fn switches_a_task_off_and_on(app: Application) -> laravel::Result<()> {
         .from("/fobwatch")
         .follow_redirects()
         .await
-        .assert_see("Some of its settings can't be read.");
+        .assert_see("“Report” can't be switched on. Some of its settings can't be read.");
 
     Ok(())
 }
@@ -363,6 +363,16 @@ async fn runs_a_task_now(app: Application) -> laravel::Result<()> {
         .assert_redirect_back()
         .assert_session_present("fobwatch_problem");
     assert_eq!(Run::query().count().await?, 1);
+
+    // The command has a new argument that it can't do without.
+    let id = task.id;
+    db::query!("UPDATE fobwatch_tasks SET command = 'demo:report' WHERE id = {id}")
+        .update()
+        .await?;
+    app.post(&address)
+        .from("/fobwatch")
+        .await
+        .assert_session_has("fobwatch_problem", "“Report” can't start. recipient: Fill this in.");
 
     Ok(())
 }
