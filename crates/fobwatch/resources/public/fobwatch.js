@@ -118,9 +118,10 @@
                     if (text && fits(0)) {
                         text.appendData(after.textContent.slice(text.length));
                     } else if (text && fits(gone)) {
-                        const height = before.scrollHeight;
+                        const { scrollTop, scrollHeight } = before;
                         text.deleteData(0, gone);
-                        before.scrollTop -= height - before.scrollHeight;
+                        // The browser may already have moved, because the text got shorter.
+                        before.scrollTop = scrollTop - (scrollHeight - before.scrollHeight);
                         text.appendData(after.textContent.slice(text.length));
                         const note = fresh.querySelector('[data-note]');
                         if (note && !old.querySelector('[data-note]')) before.before(note);
