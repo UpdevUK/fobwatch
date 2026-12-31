@@ -18,7 +18,7 @@
     {% else %}
     <label for="{{ id }}">{{ field.label }}{% if not field.required %} <span class="help">{{ __("optional") }}</span>{% endif %}</label>
     {% if field.value_optional %}
-    <label class="choice"><input type="checkbox" name="arguments[given][{{ field.name }}]"{% if field.given %} checked{% endif %}> {{ __("Use this option") }}</label>
+    <label class="choice"><input type="checkbox" name="arguments[given][{{ field.name }}]"{% if field.given %} checked{% endif %}> {{ __("Use this option") }}<span class="unseen">: {{ field.label }}</span></label>
     {% endif %}
     {% if field.kind == "choice" %}
     <select id="{{ id }}" name="{{ name }}"{% if problem %} aria-invalid="true"{% endif %}{% if hints %} aria-describedby="{{ hints }}"{% endif %}>
@@ -48,8 +48,11 @@
         {% endif %}
     </div>
     {% endif %}
+    {% if field.empty is not none %}
+    <label class="choice"><input type="checkbox" name="arguments[empty][{{ field.name }}]"{% if field.empty %} checked{% endif %}> {{ __("Use an empty value") }}<span class="unseen">: {{ field.label }}</span></label>
+    {% endif %}
     {% if field.saved %}
-    <label class="choice"><input type="checkbox" name="arguments[remove][{{ field.name }}]"> {{ __("Remove the saved value") }}</label>
+    <label class="choice"><input type="checkbox" name="arguments[remove][{{ field.name }}]"{% if field.remove %} checked{% endif %}> {{ __("Remove the saved value") }}<span class="unseen">: {{ field.label }}</span></label>
     {% endif %}
 </div>
 {% endfor %}

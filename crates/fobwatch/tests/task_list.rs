@@ -5,10 +5,10 @@ mod support;
 
 use fobwatch::models::{Run, RunKind, RunStatus, Server, Task};
 use fobwatch::{TaskSettings, Timing, tasks};
-use laravel::Application;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
+use laravel::{Application, db};
 
 support::on_each_database! {
     explains_what_a_task_is
@@ -321,6 +321,18 @@ async fn switches_a_task_off_and_on(app: Application) -> laravel::Result<()> {
         .assert_see("“Report” is on.");
     assert!(Task::find_or_fail(task.id).await?.enabled);
     app.post("/fobwatch/tasks/999/enable").await.assert_not_found();
+
+    // Whoever switches on a task that can't be read learns why it stays off.
+    tasks::disable(task.id, "test").await?;
+    let id = task.id;
+    db::query!("UPDATE fobwatch_tasks SET arguments = 'broken' WHERE id = {id}")
+        .update()
+        .await?;
+    app.post(format!("/fobwatch/tasks/{id}/enable"))
+        .from("/fobwatch")
+        .follow_redirects()
+        .await
+        .assert_see("Some of its settings can't be read.");
 
     Ok(())
 }

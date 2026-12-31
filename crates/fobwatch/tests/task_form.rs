@@ -22,6 +22,9 @@ support::on_each_database! {
     marks_each_mistake
     never_shows_a_secret
     keeps_replaces_and_removes_a_secret
+    keeps_a_secret_that_an_option_can_do_without
+    keeps_a_text_that_is_empty
+    says_when_somebody_else_was_quicker
     shows_what_is_saved
     changes_a_task
     gives_a_task_another_command
@@ -298,6 +301,115 @@ async fn keeps_replaces_and_removes_a_secret(app: Application) -> laravel::Resul
     let fields = with(&[("arguments[remove][api_token]", "on"), ("remove_slack_webhook", "on")]);
     app.post(&address).form(fields).await.assert_redirect();
     assert_eq!(secrets().await?, (None, None));
+
+    Ok(())
+}
+
+/// Saves a task for `demo:backup`, and returns the address of its form.
+async fn backup(arguments: Arguments) -> laravel::Result<(i64, String)> {
+    let settings = TaskSettings {
+        arguments,
+        ..TaskSettings::new("Backup", "demo:backup", Timing::at([time("08:30")]))
+    };
+    let id = tasks::create(settings, "test").await?.id;
+
+    Ok((id, format!("/fobwatch/tasks/{id}/edit")))
+}
+
+/// What a browser sends for such a task.
+fn backup_form(changes: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    let mut fields = with(&[
+        ("command", "demo:backup"),
+        ("arguments[values][prefix]", ""),
+        ("arguments[values][login_token]", ""),
+        ("arguments[values][note]", ""),
+    ]);
+    fields.extend(changes);
+
+    fields
+}
+
+async fn keeps_a_secret_that_an_option_can_do_without(app: Application) -> laravel::Result<()> {
+    let (id, address) = backup(Arguments::new().with("login_token", "t0ps3cret")).await?;
+    let token = async || -> laravel::Result<_> {
+        let arguments = Task::find_or_fail(id).await?.arguments()?;
+        Ok(arguments.get("login_token").map(<[String]>::to_vec))
+    };
+    let given = ("arguments[given][login_token]", "on");
+    app.get(&address)
+        .await
+        .assert_view_has("fields.1.given", true)
+        .assert_see("A value is saved. Leave this blank to keep it.");
+    app.post(&address).form(backup_form(&[given])).await.assert_redirect();
+    assert_eq!(token().await?, Some(vec!["t0ps3cret".into()]));
+
+    // With a mistake somewhere else, the page still knows what was ticked.
+    let remove = ("arguments[remove][login_token]", "on");
+    app.post(&address)
+        .form(backup_form(&[given, remove, ("keep_runs", "all")]))
+        .await
+        .assert_unprocessable()
+        .assert_view_has("fields.1.remove", true)
+        .assert_dont_see("Enter it again.");
+    app.post(&address)
+        .form(backup_form(&[given, remove]))
+        .await
+        .assert_redirect();
+    assert_eq!(token().await?, Some(Vec::new()));
+    app.post(&address).form(backup_form(&[])).await.assert_redirect();
+    assert_eq!(token().await?, None);
+
+    Ok(())
+}
+
+async fn keeps_a_text_that_is_empty(app: Application) -> laravel::Result<()> {
+    let arguments = Arguments::new().with("prefix", "").with("note", "one\ntwo");
+    let (id, address) = backup(arguments.clone()).await?;
+    app.get(&address)
+        .await
+        .assert_view_has("fields.0.empty", true)
+        .assert_view_has("fields.2.empty", None::<bool>);
+    let note = ("arguments[values][note]", "one\r\ntwo");
+    app.post(&address)
+        .form(backup_form(&[("arguments[empty][prefix]", "on"), note]))
+        .await
+        .assert_redirect();
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, arguments);
+
+    // Without the tick, the command uses its own value.
+    app.post(&address).form(backup_form(&[])).await.assert_redirect();
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, Arguments::new());
+
+    Ok(())
+}
+
+async fn says_when_somebody_else_was_quicker(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    let address = format!("/fobwatch/tasks/{}/edit", task.id);
+    let seen = |page: &laravel::testing::TestResponse| -> &'static str {
+        page.view_data("seen").unwrap().as_str().unwrap().to_owned().leak()
+    };
+    let mine = seen(&app.get(&address).await);
+    tasks::disable(task.id, "Grace").await?;
+
+    // A mistake in the form doesn't hide it.
+    let page = app
+        .post(&address)
+        .form(with(&[("seen", mine), ("keep_runs", "all")]))
+        .await;
+    page.assert_unprocessable();
+    assert_eq!(seen(&page), mine);
+    let page = app.post(&address).form(with(&[("seen", mine)])).await;
+    page.assert_unprocessable()
+        .assert_see("Somebody else has changed this task")
+        .assert_view_has("form.email", "ada@example.com");
+    assert!(!Task::find_or_fail(task.id).await?.enabled);
+
+    // Now they know.
+    let form = with(&[("seen", seen(&page))]);
+    app.post(&address).form(form).await.assert_redirect();
+    let task = Task::find_or_fail(task.id).await?;
+    assert_eq!((task.enabled, task.email.as_deref()), (true, Some("ada@example.com")));
 
     Ok(())
 }

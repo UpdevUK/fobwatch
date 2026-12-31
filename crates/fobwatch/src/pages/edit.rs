@@ -81,7 +81,9 @@ pub async fn update(Params(task): Params<i64>, request: Request) -> laravel::Res
     let form: TaskForm = request.parse()?;
     let (saved, notes) = readable(&task);
     let result = match form.read(&saved).await {
-        Ok(settings) => tasks::update(task.id, settings, sender(&request)).await,
+        // Somebody else was quicker. The form shows it, and saves if it is sent again.
+        Ok(_) if form.seen.as_ref().is_some_and(|seen| *seen != tasks::state(&task)) => Err(tasks::changed()),
+        Ok(settings) => tasks::update_seen(&task, settings, sender(&request)).await,
         Err(refused) => Err(refused),
     };
 
@@ -267,6 +269,11 @@ impl<'a> Page<'a> {
             None => (TaskForm::from(saved), BTreeMap::new(), saved.arguments.clone()),
         };
         let posted = !problems.is_empty();
+        // A form with mistakes still has to say later that somebody else was quicker.
+        let seen = match &form.seen {
+            Some(seen) if posted && !problems.contains_key(tasks::CHANGED) => Some(seen.clone()),
+            _ => self.task.map(tasks::state),
+        };
         let name = form.command.clone().unwrap_or_default();
         let nothing = Arguments::new();
         let kept = if saved.command == name {
@@ -302,7 +309,7 @@ impl<'a> Page<'a> {
                 // Nothing arrives if the application only writes messages to its log.
                 only_logged => data! { email => config.mail.default == "log", phone => config.sms.default == "log" },
                 minute_steps => MINUTE_STEPS,
-                form, fields, problems, zones, address,
+                form, fields, problems, zones, address, seen,
             },
         ))
     }

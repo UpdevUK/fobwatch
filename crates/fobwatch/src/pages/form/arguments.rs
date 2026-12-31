@@ -18,6 +18,9 @@ pub struct ArgumentsForm {
     /// The ticks of options that can be given without a value.
     #[serde(default)]
     given: BTreeMap<String, Value>,
+    /// The ticks for giving a text that is empty, which a blank field alone can't say.
+    #[serde(default)]
+    empty: BTreeMap<String, Value>,
     /// The ticks for removing a saved secret.
     #[serde(default)]
     remove: BTreeMap<String, Value>,
@@ -34,6 +37,10 @@ pub(crate) struct Shown {
     saved: bool,
     /// Whether somebody just typed a secret that has to be typed again.
     again: bool,
+    /// Whether somebody just ticked that the saved secret goes.
+    remove: bool,
+    /// Whether the field offers to give an empty text. None if there is no reason to.
+    empty: Option<bool>,
 }
 
 impl ArgumentsForm {
@@ -42,13 +49,19 @@ impl ArgumentsForm {
         let mut arguments = Arguments::new();
         for field in command.fields(&Arguments::new()) {
             let name = field.name.as_str();
-            if let Some(values) = self.read_field(&field) {
-                arguments.set(name, values);
-            } else if field.secret
+            let typed = self.read_field(&field);
+            let blank = typed.as_ref().is_none_or(Vec::is_empty);
+            // An option with a tick is only given with the tick.
+            let left_out = field.value_optional && typed.is_none();
+            if field.secret
+                && blank
+                && !left_out
                 && !self.remove.contains_key(name)
                 && let Some(values) = saved.get(name)
             {
                 arguments.set(name, values.to_vec());
+            } else if let Some(values) = typed {
+                arguments.set(name, values);
             }
         }
 
@@ -61,7 +74,8 @@ impl ArgumentsForm {
             Some(Value::Array(ticked)) => ticked.iter().filter_map(text).collect(),
             Some(value) => match (text(value), field.kind) {
                 (Some(text), FieldKind::List) => text.lines().map(|line| line.trim().to_owned()).collect(),
-                (Some(text), _) => vec![text],
+                // Browsers send line breaks as two characters.
+                (Some(text), _) => vec![text.replace("\r\n", "\n")],
                 (None, _) => Vec::new(),
             },
             None => Vec::new(),
@@ -69,6 +83,9 @@ impl ArgumentsForm {
         let typed: Vec<String> = typed.into_iter().filter(|value| !value.is_empty()).collect();
         if field.kind == FieldKind::Tick {
             return (!typed.is_empty()).then(Vec::new);
+        }
+        if typed.is_empty() && field.kind == FieldKind::Text && !field.secret && self.empty.contains_key(&field.name) {
+            return Some(vec![String::new()]);
         }
 
         (!typed.is_empty() || self.given.contains_key(&field.name)).then_some(typed)
@@ -95,10 +112,24 @@ pub(crate) fn show(
         .fields(arguments)
         .into_iter()
         .map(|field| Shown {
+            empty: offers_empty(&field).then(|| is_empty_text(&field)),
+            remove: typed.is_some_and(|typed| typed.remove.contains_key(&field.name)),
             text: field.values.join("\n"),
             saved: field.secret && saved.get(&field.name).is_some_and(|values| !values.is_empty()),
-            again: field.secret && typed.is_some_and(|typed| typed.read_field(&field).is_some()),
+            again: field.secret
+                && typed
+                    .and_then(|typed| typed.read_field(&field))
+                    .is_some_and(|values| !values.is_empty()),
             field,
         })
         .collect()
+}
+
+/// Whether an empty text could mean something else than leaving the field blank.
+fn offers_empty(field: &Field) -> bool {
+    field.kind == FieldKind::Text && !field.secret && (field.default.is_some() || is_empty_text(field))
+}
+
+fn is_empty_text(field: &Field) -> bool {
+    field.values.len() == 1 && field.values[0].is_empty()
 }

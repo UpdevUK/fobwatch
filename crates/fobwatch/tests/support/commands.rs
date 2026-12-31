@@ -80,11 +80,34 @@ impl Long {
     }
 }
 
+/// Back up the files
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:backup")]
+pub struct Backup {
+    /// What the names of the files start with
+    #[arg(long, default_value = "backup-")]
+    prefix: String,
+    /// Sign in, with another token than the usual one if you like
+    #[arg(long, num_args = 0..=1)]
+    login_token: Option<Option<String>>,
+    /// What it is for
+    #[arg(long)]
+    note: Option<String>,
+}
+
+#[laravel::console::command]
+impl Backup {
+    async fn handle(self) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn add(commands: &mut Commands) {
     commands
         .add::<Report>()
         .add::<Clear>()
         .add::<Slow>()
         .add::<Exit>()
-        .add::<Long>();
+        .add::<Long>()
+        .add::<Backup>();
 }

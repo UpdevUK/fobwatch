@@ -42,6 +42,9 @@ pub struct TaskForm {
     pub(super) slack_webhook: Option<String>,
     #[serde(default)]
     remove_slack_webhook: bool,
+    /// Which state of the task the form was filled with.
+    #[serde(default, skip_serializing)]
+    pub(super) seen: Option<String>,
 }
 
 impl From<&TaskSettings> for TaskForm {
@@ -65,6 +68,7 @@ impl From<&TaskSettings> for TaskForm {
             phone: settings.phone.clone(),
             slack_webhook: None,
             remove_slack_webhook: false,
+            seen: None,
         }
     }
 }
