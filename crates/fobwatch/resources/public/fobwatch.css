@@ -129,7 +129,8 @@ tr.off .title { color: var(--soft); }
 /* The page of a task or a run has the whole command. */
 .list th[scope=row] { width: 34%; max-width: 0; }
 .list th[scope=row] code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tasks td:nth-child(3) { min-width: 10.5rem; }
+/* So that a date and its time stay on one line. */
+.tasks td:is(:nth-child(2), :nth-child(3)) { min-width: 11.5rem; }
 .pages { display: flex; align-items: center; gap: 1rem; margin-top: .75rem; font-size: .875rem; }
 .empty { padding: 3rem 1.5rem; text-align: center; background: var(--paper); border: 1px solid var(--line); border-radius: var(--round); }
 .empty p { margin: .35rem auto 1.25rem; max-width: 34rem; color: var(--soft); }
