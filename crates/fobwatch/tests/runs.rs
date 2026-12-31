@@ -233,7 +233,8 @@ async fn stops_a_command(app: Application) -> laravel::Result<()> {
         app.command("schedule:run").await.assert_successful();
     };
     let somebody = async {
-        while Run::find_or_fail(run.id).await?.status == RunStatus::Waiting {
+        // By then the command has printed something.
+        while RunOutput::query().count().await? == 0 {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let run = tasks::stop_run(run.id, "Ada").await?;
