@@ -91,7 +91,7 @@ impl AllowedCommand<'_> {
         if rules::never_ends(self.definition, |name| arguments.get(name).is_some()) {
             problems.add(
                 None,
-                "A worker in a task needs an end: tick “Stop when empty”, or fill in “Max time” or “Max jobs”.",
+                "A worker in a task needs an end: tick “Stop when empty” or fill in “Max time”.",
             );
         }
 

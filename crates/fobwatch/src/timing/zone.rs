@@ -4,20 +4,15 @@ use super::TimingError;
 
 /// Finds a time zone by its name, for example `Europe/London`.
 ///
-/// The server's own list comes first, because it can be newer than the one in the program. A server without a list, or
-/// with a shorter one, gets the zone from the program.
+/// It comes from the list inside the program, and not from the server's own. Two servers with different lists would
+/// compute different times for the same run, and both would start it.
 pub(crate) fn find(name: &str) -> Result<TimeZone, TimingError> {
-    let missing = || TimingError::Zone(name.to_owned());
-    // Files beside the zones that aren't places.
-    if ["posixrules", "factory", "localtime"].contains(&name.to_ascii_lowercase().as_str()) {
-        return Err(missing());
-    }
-
-    TimeZone::get(name)
-        .or_else(|_| TimeZoneDatabase::bundled().get(name))
+    TimeZoneDatabase::bundled()
+        .get(name)
         .ok()
-        .filter(|zone| zone.iana_name().is_some() && !zone.is_unknown())
-        .ok_or_else(missing)
+        // `Factory` is what a computer has before somebody sets its zone.
+        .filter(|zone| zone.iana_name().is_some_and(|name| name != "Factory") && !zone.is_unknown())
+        .ok_or_else(|| TimingError::Zone(name.to_owned()))
 }
 
 /// The names of all time zones, for a list to choose from: `UTC`, then the others by name.

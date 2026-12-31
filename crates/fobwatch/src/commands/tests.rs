@@ -274,6 +274,8 @@ async fn a_worker_needs_an_end() {
         let catalogue = Catalogue::current();
         let found = problems(&catalogue, "queue:work", &Arguments::new());
         assert!(found[""].contains("Stop when empty"), "{found:?}");
+        let found = problems(&catalogue, "queue:work", &Arguments::new().with("max_jobs", 5));
+        assert!(found[""].contains("Max time"), "{found:?}");
         assert_eq!(
             words(&catalogue, "queue:work", &Arguments::new().flag("stop_when_empty")),
             ["--stop-when-empty"]
