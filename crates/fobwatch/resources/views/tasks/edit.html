@@ -1,0 +1,226 @@
+{% extends "fobwatch::layout" %}
+{% from "fobwatch::tasks.arguments" import arguments %}
+
+{% macro text(name, label, value, help="", type="text", mode="", optional=False) %}
+{% set problem = problems[name] %}
+{% set hints = [name ~ "-help" if help, name ~ "-problem" if problem]|select|join(" ") %}
+<div class="field">
+    <label for="{{ name }}">{{ label }}{% if optional %} <span class="help">{{ __("optional") }}</span>{% endif %}</label>
+    <input id="{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ value or "" }}" autocomplete="off"{% if mode %} inputmode="{{ mode }}"{% endif %}{% if problem %} aria-invalid="true"{% endif %}{% if hints %} aria-describedby="{{ hints }}"{% endif %}>
+    {{ said(name) }}
+    {% if help %}<p class="help" id="{{ name }}-help">{{ help }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro said(name) %}
+{% if problems[name] %}<p class="problem" id="{{ name }}-problem">{{ __(problems[name]) }}</p>{% endif %}
+{% endmacro %}
+
+{% macro tick(name, label, on, help="") %}
+<div class="field">
+    <label class="choice"><input type="checkbox" name="{{ name }}"{% if on %} checked{% endif %}{% if help %} aria-describedby="{{ name }}-help"{% endif %}> {{ label }}</label>
+    {% if help %}<p class="help" id="{{ name }}-help">{{ help }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro inline(name, label, value, width="") %}
+<input class="{{ width }}" name="timing[{{ name }}]" value="{{ value or "" }}" aria-label="{{ label }}" autocomplete="off"{% if problems["timing." ~ name] %} aria-invalid="true" aria-describedby="timing.{{ name }}-problem"{% endif %}>
+{% endmacro %}
+
+{% set title = __("Change “:task”", task=task.description) if task else __("New task") %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+{% if problems %}
+<div class="notice bad" role="alert"><p>{{ __("Nothing is saved yet. Please correct what is marked below.") }}</p></div>
+{% endif %}
+{% for note in notes %}
+<div class="notice warn"><p>{{ note }}</p></div>
+{% endfor %}
+
+<form class="form" method="post" action="{{ address }}" data-preview="{{ route("fobwatch::pages::edit::preview") }}">
+    {{ csrf_field() }}
+    <input type="hidden" name="command" value="{{ command.name }}">
+
+    <section aria-labelledby="what">
+        <h2 id="what">{{ __("What it does") }}</h2>
+        <div class="field">
+            <span class="label">{{ __("Command") }}</span>
+            <p class="command"><code>{{ command.name }}</code>
+                <a href="{{ route("fobwatch::pages::edit::command", task.id) if task else address }}">{{ __("Choose another command") }}</a></p>
+            {% if command.about %}<p class="help">{{ command.about }}</p>{% endif %}
+            {% if command.problem or problems.command %}<p class="problem">{{ __(problems.command or command.problem) }}</p>{% endif %}
+        </div>
+        {{ text("description", __("Description"), form.description, __("What people call this task, for example “Send the weekly sales report”.")) }}
+        {{ said("arguments") }}
+        {{ arguments(fields, problems) }}
+    </section>
+
+    <section aria-labelledby="when" data-timing>
+        <h2 id="when">{{ __("When it runs") }}</h2>
+        {{ said("timing") }}
+        <p class="presets" data-presets hidden>
+            <span id="presets">{{ __("Fill in:") }}</span>
+            {% for preset, label in [("daily", __("Daily")), ("weekly", __("Weekly")), ("monthly", __("Monthly")), ("quarterly", __("Quarterly")), ("yearly", __("Yearly"))] %}
+            <button type="button" value="{{ preset }}">{{ label }}</button>
+            {% endfor %}
+        </p>
+
+        <fieldset class="options">
+            <legend>{{ __("How often") }}</legend>
+            {{ said("timing.every") }}
+            <div class="option">
+                <label class="choice"><input type="radio" name="timing[every]" value="day"{% if form.timing.every == "day" %} checked{% endif %}> {{ __("At set times") }}</label>
+                <div class="detail">
+                    {{ inline("times", __("Times"), form.timing.times, "wide") }}
+                    <span class="help">{{ __("Such as 08:30, 17:00") }}</span>
+                    {{ said("timing.times") }}
+                </div>
+            </div>
+            <div class="option">
+                <label class="choice"><input type="radio" name="timing[every]" value="hour"{% if form.timing.every == "hour" %} checked{% endif %}> {{ __("Every hour") }}</label>
+                <div class="detail">
+                    <span>{{ __("at these minutes") }}</span>
+                    {{ inline("hour_at", __("Minutes of the hour"), form.timing.hour_at) }}
+                    <span class="help">{{ __("Such as 0, 30") }}</span>
+                    {{ said("timing.hour_at") }}
+                </div>
+            </div>
+            <div class="option">
+                <label class="choice"><input type="radio" name="timing[every]" value="minutes"{% if form.timing.every == "minutes" %} checked{% endif %}> {{ __("Every few minutes") }}</label>
+                <div class="detail">
+                    <select name="timing[minutes]" aria-label="{{ __("Every how many minutes") }}">
+                        {% for step in minute_steps %}
+                        <option value="{{ step }}"{% if form.timing.minutes == step|string %} selected{% endif %}>{{ trans_choice(step, "every minute", "every :count minutes") }}</option>
+                        {% endfor %}
+                    </select>
+                    {{ said("timing.minutes") }}
+                </div>
+            </div>
+            <div class="option">
+                <label class="choice"><input type="radio" name="timing[every]" value="cron"{% if form.timing.every == "cron" %} checked{% endif %}> {{ __("By a cron expression") }}</label>
+                <div class="detail">
+                    {{ inline("cron", __("Cron expression"), form.timing.cron, "wide") }}
+                    <span class="help">{{ __("Minute, hour, day of the month, month, day of the week. If both kinds of days are set, it runs on days that match either.") }}</span>
+                    {{ said("timing.cron") }}
+                </div>
+            </div>
+        </fieldset>
+
+        <div class="not-cron">
+            <fieldset class="options">
+                <legend>{{ __("On which days") }}</legend>
+                <label class="choice"><input type="radio" name="timing[days]" value="all"{% if form.timing.days not in ["week", "month"] %} checked{% endif %}> {{ __("Every day") }}</label>
+                <div class="option">
+                    <label class="choice"><input type="radio" name="timing[days]" value="week"{% if form.timing.days == "week" %} checked{% endif %}> {{ __("On days of the week") }}</label>
+                    <div class="detail ticks">
+                        {% for value, label in [("monday", __("Monday")), ("tuesday", __("Tuesday")), ("wednesday", __("Wednesday")), ("thursday", __("Thursday")), ("friday", __("Friday")), ("saturday", __("Saturday")), ("sunday", __("Sunday"))] %}
+                        <label class="choice"><input type="checkbox" name="timing[weekdays][]" value="{{ value }}"{% if value in form.timing.weekdays %} checked{% endif %}> {{ label }}</label>
+                        {% endfor %}
+                        {{ said("timing.weekdays") }}
+                    </div>
+                </div>
+                <div class="option">
+                    <label class="choice"><input type="radio" name="timing[days]" value="month"{% if form.timing.days == "month" %} checked{% endif %}> {{ __("On days of the month") }}</label>
+                    <div class="detail">
+                        {{ inline("month_days", __("Days of the month"), form.timing.month_days) }}
+                        <span class="help">{{ __("Such as 1, 15") }}</span>
+                        <label class="choice"><input type="checkbox" name="timing[last_day]"{% if form.timing.last_day %} checked{% endif %}> {{ __("The last day") }}</label>
+                        <label class="choice"><input type="checkbox" name="timing[last_weekday]"{% if form.timing.last_weekday %} checked{% endif %}> {{ __("The last day from Monday to Friday") }}</label>
+                        {{ said("timing.month_days") }}
+                    </div>
+                </div>
+            </fieldset>
+
+            <details{% if form.timing.months or problems["timing.months"] %} open{% endif %}>
+                <summary>{{ __("Only in some months") }}</summary>
+                <fieldset class="ticks" aria-label="{{ __("Months") }}">
+                    {% for label in [__("January"), __("February"), __("March"), __("April"), __("May"), __("June"), __("July"), __("August"), __("September"), __("October"), __("November"), __("December")] %}
+                    <label class="choice"><input type="checkbox" name="timing[months][]" value="{{ loop.index }}"{% if loop.index|string in form.timing.months %} checked{% endif %}> {{ label }}</label>
+                    {% endfor %}
+                </fieldset>
+                <p class="help">{{ __("If none is ticked, it runs in every month.") }}</p>
+                {{ said("timing.months") }}
+            </details>
+        </div>
+
+        <details{% if form.timing.window in ["between", "outside"] %} open{% endif %}>
+            <summary>{{ __("Only at some times of the day") }}</summary>
+            <div class="detail">
+                <select name="timing[window]" aria-label="{{ __("Times of the day") }}">
+                    {% for value, label in [("all", __("All day")), ("between", __("Only between")), ("outside", __("Not between"))] %}
+                    <option value="{{ value }}"{% if form.timing.window == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <input type="time" name="timing[start]" value="{{ form.timing.start or "" }}" aria-label="{{ __("Start") }}">
+                <span>{{ __("and") }}</span>
+                <input type="time" name="timing[end]" value="{{ form.timing.end or "" }}" aria-label="{{ __("End") }}">
+            </div>
+            <p class="help">{{ __("The end can be after midnight.") }}</p>
+            {{ said("timing.window") }}
+        </details>
+
+        <div class="field">
+            <label for="timezone">{{ __("Time zone") }}</label>
+            <select id="timezone" name="timezone"{% if problems.timezone %} aria-invalid="true" aria-describedby="timezone-problem"{% endif %}>
+                {% for zone in zones %}
+                <option{% if zone == form.timezone %} selected{% endif %}>{{ zone }}</option>
+                {% endfor %}
+            </select>
+            {{ said("timezone") }}
+        </div>
+        {{ tick("enabled", __("Start it at these times"), form.enabled, __("Without this tick, it only runs when somebody runs it.")) }}
+        <div class="preview" data-shows aria-live="polite"></div>
+    </section>
+
+    <section aria-labelledby="run">
+        <h2 id="run">{{ __("While it runs") }}</h2>
+        {{ tick("prevent_overlap", __("Never run it twice at the same time"), form.prevent_overlap, __("A run that is due while the last one is still running is skipped.")) }}
+        {{ tick("every_server", __("Run it on every server"), form.every_server, __("Without this tick, one server runs it.")) }}
+        {{ text("time_limit_minutes", __("Stop it after this many minutes"), form.time_limit_minutes, __("Leave it blank for no limit."), "text", "numeric") }}
+    </section>
+
+    <section aria-labelledby="history">
+        <h2 id="history">{{ __("History") }}</h2>
+        {{ text("keep_runs", __("How many runs to keep"), form.keep_runs, __("Leave it blank to keep all."), "text", "numeric") }}
+        {{ text("keep_days", __("For how many days to keep them"), form.keep_days, __("Leave it blank for no limit. If both are filled in, a run is deleted as soon as one of them says so."), "text", "numeric") }}
+    </section>
+
+    <section aria-labelledby="results">
+        <h2 id="results">{{ __("Who gets the results") }}</h2>
+        <fieldset>
+            <legend>{{ __("Send a message") }}</legend>
+            {% for value, label in [
+                ("every_run", __("After every run")),
+                ("failure", __("When a run fails")),
+                ("failure_and_recovery", __("When a run fails, and when it works again")),
+            ] %}
+            <label class="choice"><input type="radio" name="notify_on" value="{{ value }}"{% if form.notify_on == value %} checked{% endif %}> {{ label }}</label>
+            {% endfor %}
+            {{ said("notify_on") }}
+        </fieldset>
+        {{ text("email", __("Email address"), form.email, __("At the moment this application only writes emails to its log, so none arrive.") if only_logged.email else "", "text", "email", True) }}
+        {{ text("phone", __("Phone number for a text message"), form.phone, __("At the moment this application only writes text messages to its log, so none arrive.") if only_logged.phone else __("With the country code, such as +44 7700 900123."), "text", "tel", True) }}
+        <div class="field">
+            <label for="slack_webhook">{{ __("Slack address") }} <span class="help">{{ __("optional") }}</span></label>
+            <input id="slack_webhook" name="slack_webhook" type="password" autocomplete="new-password" aria-describedby="slack_webhook-help{% if problems.slack_webhook %} slack_webhook-problem{% endif %}"{% if problems.slack_webhook %} aria-invalid="true"{% endif %}>
+            {{ said("slack_webhook") }}
+            <p class="help" id="slack_webhook-help">
+                {% if slack.again %}{{ __("Type it again. For safety it isn't sent back.") }}
+                {% elif slack.saved %}{{ __("A value is saved. Leave this blank to keep it.") }}
+                {% else %}{{ __("The address of an incoming webhook, which starts with https://. Nobody can read it here once it is saved.") }}{% endif %}
+            </p>
+            {% if slack.saved %}
+            <label class="choice"><input type="checkbox" name="remove_slack_webhook"{% if form.remove_slack_webhook %} checked{% endif %}> {{ __("Remove the saved value") }}</label>
+            {% endif %}
+        </div>
+    </section>
+
+    <p class="actions">
+        <button class="main">{{ __("Save") }}</button>
+        <a class="button" href="{{ route("fobwatch::pages::tasks::index") }}">{{ __("Cancel") }}</a>
+        {% if task %}<a class="button away" href="{{ route("fobwatch::pages::edit::confirm", task.id) }}">{{ __("Delete this task") }}</a>{% endif %}
+    </p>
+</form>
+{% endblock %}

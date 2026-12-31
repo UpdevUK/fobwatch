@@ -10,6 +10,7 @@ mod tests;
 use laravel::console::clap;
 
 pub use self::arguments::Arguments;
+pub(crate) use self::fields::{Field, FieldKind};
 pub(crate) use self::rules::CommandRules;
 
 /// The commands of the application, as they are now. Fetching them builds the whole console, so do it once for a page.
@@ -34,6 +35,15 @@ pub(crate) enum CommandProblem {
     NotAllowed(String),
     #[error("The command {name} can't be scheduled: {reason}.")]
     Unsupported { name: String, reason: String },
+}
+
+impl CommandProblem {
+    /// The name of the command.
+    pub(crate) fn command(&self) -> &str {
+        match self {
+            Self::Missing(name) | Self::NotAllowed(name) | Self::Unsupported { name, .. } => name,
+        }
+    }
 }
 
 impl Catalogue {

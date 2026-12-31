@@ -38,6 +38,11 @@ use crate::events::{TaskCreated, TaskDeleted, TaskDeleting, TaskDisabled, TaskEn
 use crate::models::Task;
 use crate::sealed;
 
+/// Checks and tidies settings without saving them.
+pub(crate) async fn check(settings: TaskSettings) -> Result<TaskSettings, ValidationError> {
+    check::settings(settings).await
+}
+
 /// Creates a task.
 ///
 /// # Errors

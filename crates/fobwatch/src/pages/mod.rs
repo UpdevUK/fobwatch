@@ -1,6 +1,8 @@
 //! The pages, on which people see and change the tasks.
 
 pub(crate) mod access;
+mod edit;
+mod form;
 mod layout;
 mod pause;
 mod tasks;
@@ -34,6 +36,14 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
         }
         group.middleware(access.clone()).group(|route| {
             route.get("/", tasks::index);
+            route.get("/tasks/new", edit::create);
+            route.post("/tasks/new", edit::store);
+            route.post("/tasks/preview", edit::preview);
+            route.get("/tasks/{task}/edit", edit::edit);
+            route.post("/tasks/{task}/edit", edit::update);
+            route.get("/tasks/{task}/command", edit::command);
+            route.get("/tasks/{task}/delete", edit::confirm);
+            route.delete("/tasks/{task}", edit::destroy);
             route.post("/tasks/{task}/run", tasks::run);
             route.post("/tasks/{task}/enable", tasks::enable);
             route.post("/tasks/{task}/disable", tasks::disable);
