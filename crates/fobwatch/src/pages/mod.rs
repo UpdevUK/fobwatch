@@ -17,6 +17,7 @@ mod upcoming;
 
 use laravel::container::Registrar;
 use laravel::http::MiddlewareGroup;
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::{InvalidInput, ValidationError};
 
@@ -79,10 +80,10 @@ fn back_with(result: Result<String, ValidationError>) -> laravel::Result<Redirec
 
 /// All messages of what was refused, one after the other.
 fn in_words(problems: &InvalidInput) -> String {
-    let messages: Vec<&str> = problems
+    let messages: Vec<String> = problems
         .errors()
         .iter()
-        .flat_map(|(_, messages)| messages.iter().map(String::as_str))
+        .flat_map(|(_, messages)| messages.iter().map(|message| lang::get!(message.as_str())))
         .collect();
 
     messages.join(" ")
