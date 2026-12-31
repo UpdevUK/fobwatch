@@ -33,6 +33,8 @@ pub(crate) enum CommandProblem {
     Missing(String),
     #[error("The command {0} isn't allowed here. A developer can allow it.")]
     NotAllowed(String),
+    #[error("The command {0} makes no sense in a task, so nobody can allow it.")]
+    Never(String),
     #[error("The command {name} can't be scheduled: {reason}.")]
     Unsupported { name: String, reason: String },
 }
@@ -41,7 +43,7 @@ impl CommandProblem {
     /// The name of the command.
     pub(crate) fn command(&self) -> &str {
         match self {
-            Self::Missing(name) | Self::NotAllowed(name) | Self::Unsupported { name, .. } => name,
+            Self::Missing(name) | Self::NotAllowed(name) | Self::Never(name) | Self::Unsupported { name, .. } => name,
         }
     }
 }
@@ -76,6 +78,9 @@ impl Catalogue {
             .get_subcommands()
             .find(|command| command.get_name() == name)
             .ok_or_else(|| CommandProblem::Missing(name.to_owned()))?;
+        if rules::is_never_allowed(name) {
+            return Err(CommandProblem::Never(name.to_owned()));
+        }
         if !self.rules.allow(definition) {
             return Err(CommandProblem::NotAllowed(name.to_owned()));
         }

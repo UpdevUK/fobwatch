@@ -35,7 +35,7 @@ impl CommandRules {
     pub(super) fn allow(&self, command: &clap::Command) -> bool {
         let name = command.get_name();
         let matches = |patterns: &[String]| patterns.iter().any(|pattern| name.resembles(pattern));
-        if NEVER.iter().any(|pattern| name.resembles(pattern)) || matches(&self.refused) {
+        if is_never_allowed(name) || matches(&self.refused) {
             return false;
         }
 
@@ -59,6 +59,10 @@ impl CommandRules {
                 })
         })
     }
+}
+
+pub(super) fn is_never_allowed(name: &str) -> bool {
+    NEVER.iter().any(|pattern| name.resembles(pattern))
 }
 
 /// Whether it is the queue worker without anything that ends it.

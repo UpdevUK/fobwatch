@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use fobwatch::events::RunFinished;
 use fobwatch::models::{Run, RunKind, RunOutput, RunStatus, Task};
-use fobwatch::{Arguments, ChangedBy, OneOff, TaskSettings, Timing, tasks};
+use fobwatch::{Arguments, ChangedBy, FobwatchConfig, OneOff, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::db;
 use laravel::event;
@@ -20,6 +20,7 @@ support::on_each_database! {
     refuses_to_run_what_is_no_longer_valid
     refuses_a_second_run_if_they_must_not_overlap
     runs_a_command_once
+    keeps_a_command_line_of_any_length
     names_every_mistake_of_a_one_off_run
     stops_a_run_that_waits
     stops_a_command
@@ -138,6 +139,49 @@ async fn runs_a_command_once(app: Application) -> laravel::Result<()> {
     assert_eq!((run.status, run.exit_code), (RunStatus::Succeeded, Some(0)));
     assert_eq!(run.requested_by_name.as_deref(), Some("Grace"));
     assert!(RunOutput::query().sole().await?.output.contains("Ada"));
+
+    Ok(())
+}
+
+async fn keeps_a_command_line_of_any_length(app: Application) -> laravel::Result<()> {
+    // MySQL's `text` ends after 65,535 bytes.
+    let long = "ä".repeat(40_000);
+    let once = OneOff {
+        arguments: Arguments::new().with("recipient", &long),
+        ..OneOff::new("demo:report")
+    };
+    let run = tasks::run_once(once, "test").await?;
+    app.command("schedule:run").await.assert_successful();
+
+    let run = Run::find_or_fail(run.id).await?;
+    assert_eq!(run.command_line, format!("demo:report {long}"));
+    assert_eq!(run.status, RunStatus::Succeeded);
+
+    let once = OneOff {
+        arguments: Arguments::new().with("recipient", "x".repeat(200_000)),
+        ..OneOff::new("demo:report")
+    };
+    let found = mistakes(tasks::run_once(once, "test").await);
+    assert_eq!(found[0].0, "arguments.recipient");
+    assert!(found[0].1.starts_with("This is too long."), "{found:?}");
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn keeps_as_much_output_as_the_settings_say() -> laravel::Result<()> {
+    let app = support::configure(support::sqlite())
+        .with_config(|config, _| config.section_mut::<FobwatchConfig>().output_kb = 2)
+        .create();
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        tasks::run_once(OneOff::new("demo:long"), "test").await.unwrap();
+        app.command("schedule:run").await.assert_successful();
+        let kept = RunOutput::query().sole().await.unwrap();
+        assert!(kept.truncated && kept.output.ends_with("line 9000\n"));
+        assert!((1900..=2048).contains(&kept.output.len()), "{}", kept.output.len());
+    })
+    .await;
 
     Ok(())
 }
