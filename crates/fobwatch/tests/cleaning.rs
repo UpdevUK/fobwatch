@@ -4,7 +4,7 @@
 
 mod support;
 
-use fobwatch::models::{Run, RunOutput};
+use fobwatch::models::{Run, RunOutput, Task};
 use fobwatch::{TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::db;
@@ -16,6 +16,9 @@ support::on_each_database! {
     keeps_runs_for_some_days
     keeps_everything_if_told_to
     never_deletes_what_is_active_or_new
+    keeps_a_result_that_took_long
+    keeps_a_lost_run_for_a_day
+    keeps_the_last_result_when_newer_runs_were_stopped
     deletes_many_at_once
     deletes_old_runs_of_commands_without_a_task
 }
@@ -112,6 +115,36 @@ async fn never_deletes_what_is_active_or_new(app: Application) -> laravel::Resul
     let id = task(&app, Some(1), Some(1), &runs).await;
     // Another server may still ask for the minute of a run that has just ended.
     assert_eq!(left_after_a_run(&app, id).await, [1, 4, 5, 6]);
+
+    Ok(())
+}
+
+async fn keeps_a_result_that_took_long(app: Application) -> laravel::Result<()> {
+    // The first one started before the others and ended after them.
+    let runs = [("failed", 2), ("succeeded", 5), ("succeeded", 4), ("succeeded", 3)];
+    let id = task(&app, Some(3), None, &runs).await;
+    assert_eq!(left_after_a_run(&app, id).await, [1, 4, 5]);
+
+    Ok(())
+}
+
+async fn keeps_a_lost_run_for_a_day(app: Application) -> laravel::Result<()> {
+    // Its server may still have the command, and come back with the result.
+    let runs = [("lost", 25), ("lost", 23), ("succeeded", 5), ("succeeded", 4)];
+    let id = task(&app, Some(1), None, &runs).await;
+    assert_eq!(left_after_a_run(&app, id).await, [2, 5]);
+
+    Ok(())
+}
+
+async fn keeps_the_last_result_when_newer_runs_were_stopped(app: Application) -> laravel::Result<()> {
+    let id = task(&app, Some(1), None, &[("succeeded", 6), ("failed", 5), ("stopped", 4)]).await;
+    let run = tasks::run_now(id, "test").await?;
+    let task = Task::find_or_fail(id).await?;
+    // It ends without a command, as if somebody stopped it while it waited.
+    tasks::stop_run(run.id, "test").await?;
+    let left: Vec<i64> = Run::query().order_by(Run::id).pluck(Run::id).await?;
+    assert_eq!((task.keep_runs, left), (Some(1), vec![2, 4]));
 
     Ok(())
 }
