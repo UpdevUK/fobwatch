@@ -13,17 +13,23 @@ include = ["build.rs", "database", "src", "README.md", "LICENSE.md"]
 
 [dependencies]
 cronexpr = "2"
+gethostname = "1"
 laravel = { package = "laravel-rust", version = "0.7", default-features = false, features = ["database"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "signal", "sync", "time"] }
+tracing = "0.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [[test]]
 name = "provider"
+required-features = ["database-sqlite"]
+
+[[test]]
+name = "scheduler"
 required-features = ["database-sqlite"]
 
 [[test]]
