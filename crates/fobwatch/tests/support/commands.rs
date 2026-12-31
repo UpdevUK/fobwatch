@@ -53,6 +53,38 @@ impl Slow {
     }
 }
 
+/// End with an exit code
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:exit")]
+pub struct Exit {
+    /// The exit code
+    code: u8,
+}
+
+#[laravel::console::command]
+impl Exit {
+    async fn handle(self) -> laravel::Result<()> {
+        Err(laravel::Error::msg(format!("exit code {}", self.code)))
+    }
+}
+
+/// Print a lot
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:long")]
+pub struct Long {}
+
+#[laravel::console::command]
+impl Long {
+    async fn handle(self) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn add(commands: &mut Commands) {
-    commands.add::<Report>().add::<Clear>().add::<Slow>();
+    commands
+        .add::<Report>()
+        .add::<Clear>()
+        .add::<Slow>()
+        .add::<Exit>()
+        .add::<Long>();
 }
