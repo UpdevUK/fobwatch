@@ -28,6 +28,7 @@ mod settings;
 
 use laravel::db;
 use laravel::model::{create, update};
+use laravel::str::Uuid;
 use laravel::validation::{InvalidInput, ValidationError};
 
 pub use self::pause::{current_pause, pause, resume};
@@ -72,41 +73,43 @@ pub(crate) fn cannot_run(command: &str, arguments: &Arguments) -> Option<String>
 pub async fn create(settings: TaskSettings, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
     let by = by.into();
     let settings = check::settings(settings).await?;
-    let (arguments, slack) = sealed_values(&settings)?;
-    let timing = timing_value(&settings)?;
-
-    let task = db::transaction(async |_| {
-        saving(None, &settings, &by).dispatch().await?;
-
-        create!(Task {
-            uuid: laravel::str::uuid7(),
-            description: &settings.description,
-            command: &settings.command,
-            sealed_arguments: arguments,
-            stored_timing: timing,
-            timezone: &settings.timezone,
-            enabled: settings.enabled,
-            prevent_overlap: settings.prevent_overlap,
-            every_server: settings.every_server,
-            time_limit_minutes: check::column(settings.time_limit_minutes),
-            keep_runs: check::column(settings.keep_runs),
-            keep_days: check::column(settings.keep_days),
-            notify_on: settings.notify_on,
-            email: &settings.email,
-            phone: &settings.phone,
-            sealed_slack_webhook: slack,
-            created_by_id: by.id(),
-            created_by_name: by.name(),
-            updated_by_id: by.id(),
-            updated_by_name: by.name(),
-        })
+    let task = db::transaction(async |_| insert(laravel::str::uuid7(), &settings, &by).await)
         .await
-    })
-    .await
-    .map_err(refused)?;
+        .map_err(refused)?;
     tell(TaskCreated::new(&task, &by).dispatch().await);
 
     Ok(task)
+}
+
+/// Saves a new task with settings that are checked. The caller opens the transaction and tells the application.
+pub(crate) async fn insert(uuid: Uuid, settings: &TaskSettings, by: &ChangedBy) -> laravel::Result<Task> {
+    let (arguments, slack) = sealed_values(settings)?;
+    let timing = serde_json::to_value(&settings.timing)?;
+    saving(None, settings, by).dispatch().await?;
+
+    create!(Task {
+        uuid: uuid,
+        description: &settings.description,
+        command: &settings.command,
+        sealed_arguments: arguments,
+        stored_timing: timing,
+        timezone: &settings.timezone,
+        enabled: settings.enabled,
+        prevent_overlap: settings.prevent_overlap,
+        every_server: settings.every_server,
+        time_limit_minutes: check::column(settings.time_limit_minutes),
+        keep_runs: check::column(settings.keep_runs),
+        keep_days: check::column(settings.keep_days),
+        notify_on: settings.notify_on,
+        email: &settings.email,
+        phone: &settings.phone,
+        sealed_slack_webhook: slack,
+        created_by_id: by.id(),
+        created_by_name: by.name(),
+        updated_by_id: by.id(),
+        updated_by_name: by.name(),
+    })
+    .await
 }
 
 /// Replaces all settings of a task. Start from [`Task::settings`] to change only some.
@@ -117,38 +120,40 @@ pub async fn create(settings: TaskSettings, by: impl Into<ChangedBy>) -> Result<
 pub async fn update(id: i64, settings: TaskSettings, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
     let by = by.into();
     let settings = check::settings(settings).await?;
-    let (arguments, slack) = sealed_values(&settings)?;
-    let timing = timing_value(&settings)?;
-
-    let task = db::transaction(async |_| {
-        let mut task = Task::find_or_fail(id).await?;
-        saving(Some(id), &settings, &by).dispatch().await?;
-        update!(task {
-            description: &settings.description,
-            command: &settings.command,
-            sealed_arguments: arguments,
-            stored_timing: timing,
-            timezone: &settings.timezone,
-            enabled: settings.enabled,
-            prevent_overlap: settings.prevent_overlap,
-            every_server: settings.every_server,
-            time_limit_minutes: check::column(settings.time_limit_minutes),
-            keep_runs: check::column(settings.keep_runs),
-            keep_days: check::column(settings.keep_days),
-            notify_on: settings.notify_on,
-            email: &settings.email,
-            phone: &settings.phone,
-            sealed_slack_webhook: slack,
-            updated_by_id: by.id(),
-            updated_by_name: by.name(),
-        })
-        .await?;
-
-        Ok(task)
-    })
-    .await
-    .map_err(refused)?;
+    let task = db::transaction(async |_| replace(id, &settings, &by).await)
+        .await
+        .map_err(refused)?;
     tell(TaskUpdated::new(&task, &by).dispatch().await);
+
+    Ok(task)
+}
+
+/// Saves settings that are checked over the ones of a task. The caller opens the transaction and tells the application.
+pub(crate) async fn replace(id: i64, settings: &TaskSettings, by: &ChangedBy) -> laravel::Result<Task> {
+    let (arguments, slack) = sealed_values(settings)?;
+    let timing = serde_json::to_value(&settings.timing)?;
+    let mut task = Task::find_or_fail(id).await?;
+    saving(Some(id), settings, by).dispatch().await?;
+    update!(task {
+        description: &settings.description,
+        command: &settings.command,
+        sealed_arguments: arguments,
+        stored_timing: timing,
+        timezone: &settings.timezone,
+        enabled: settings.enabled,
+        prevent_overlap: settings.prevent_overlap,
+        every_server: settings.every_server,
+        time_limit_minutes: check::column(settings.time_limit_minutes),
+        keep_runs: check::column(settings.keep_runs),
+        keep_days: check::column(settings.keep_days),
+        notify_on: settings.notify_on,
+        email: &settings.email,
+        phone: &settings.phone,
+        sealed_slack_webhook: slack,
+        updated_by_id: by.id(),
+        updated_by_name: by.name(),
+    })
+    .await?;
 
     Ok(task)
 }
@@ -255,24 +260,15 @@ fn saving(task_id: Option<i64>, settings: &TaskSettings, by: &ChangedBy) -> Task
 }
 
 /// The arguments and the Slack address, encrypted. None instead of nothing.
-fn sealed_values(settings: &TaskSettings) -> Result<(Option<String>, Option<String>), ValidationError> {
-    let arguments = sealed::unless_empty(&settings.arguments).map_err(ValidationError::Failed)?;
-    let slack = settings
-        .slack_webhook
-        .as_ref()
-        .map(sealed::seal)
-        .transpose()
-        .map_err(ValidationError::Failed)?;
+fn sealed_values(settings: &TaskSettings) -> laravel::Result<(Option<String>, Option<String>)> {
+    let arguments = sealed::unless_empty(&settings.arguments)?;
+    let slack = settings.slack_webhook.as_ref().map(sealed::seal).transpose()?;
 
     Ok((arguments, slack))
 }
 
-fn timing_value(settings: &TaskSettings) -> Result<serde_json::Value, ValidationError> {
-    serde_json::to_value(&settings.timing).map_err(|error| ValidationError::Failed(error.into()))
-}
-
 /// Finds the messages for the fields in what a listener returned.
-fn refused(error: laravel::Error) -> ValidationError {
+pub(crate) fn refused(error: laravel::Error) -> ValidationError {
     match error.downcast_ref::<InvalidInput>() {
         Some(messages) => ValidationError::Invalid(messages.clone()),
         None => ValidationError::Failed(error),
