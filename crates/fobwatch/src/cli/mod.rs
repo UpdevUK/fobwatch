@@ -1,13 +1,20 @@
 //! The commands of Fobwatch itself.
 
+mod list;
 mod pause;
+mod transfer;
 
 use laravel::console::Commands;
 
 use crate::ChangedBy;
 
 pub(crate) fn add(commands: &mut Commands) {
-    commands.add::<pause::Pause>().add::<pause::Resume>();
+    commands
+        .add::<list::List>()
+        .add::<pause::Pause>()
+        .add::<pause::Resume>()
+        .add::<transfer::Export>()
+        .add::<transfer::Import>();
 }
 
 /// Who changes something from here. There is no login, so nobody knows more.
