@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use fobwatch::models::{Run, RunOutput, RunStatus};
-use fobwatch::{Arguments, TaskSettings, Timing, tasks};
+use fobwatch::{Arguments, OneOff, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::testing::prelude::*;
 use tokio::process::{Child, Command};
@@ -160,6 +160,43 @@ async fn a_command_that_panics_has_failed() {
     let runs = place.runs().await;
     assert_eq!(runs[0].status, RunStatus::Failed);
     assert!(place.output().await.contains("always panics"));
+}
+
+#[tokio::test]
+async fn it_starts_what_people_ask_for_within_the_minute() {
+    let place = Place::new("it_starts_what_people_ask_for_within_the_minute").await;
+    // It stops looking at second 57.
+    let second = laravel::time::Timestamp::now().as_second().rem_euclid(60);
+    if second > 45 {
+        tokio::time::sleep(Duration::from_secs(u64::try_from(60 - second).unwrap())).await;
+    }
+    let process = place.schedule_run("one", "1");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let ask = async |to: i64| {
+        let one_off = OneOff {
+            arguments: Arguments::new().with("to", to),
+            ..OneOff::new("demo:count")
+        };
+        tasks::run_once(one_off, "test").await.unwrap().id
+    };
+    place.app.scope(async || assert!(ask(1).await > 0)).await;
+    place.wait_for(RunStatus::Succeeded).await;
+
+    // And it stops them.
+    place
+        .app
+        .scope(async || {
+            let id = ask(1000).await;
+            while Run::find_or_fail(id).await.unwrap().status == RunStatus::Waiting {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            tasks::stop_run(id, "test").await.unwrap();
+        })
+        .await;
+    place.wait_for(RunStatus::Stopped).await;
+    send("-TERM", &process);
+    assert_eq!(ends_within(3, process).await, Some(0));
 }
 
 #[tokio::test]
