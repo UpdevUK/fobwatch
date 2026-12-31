@@ -1,5 +1,10 @@
 //! Runs each test on SQLite, PostgreSQL, MySQL and MariaDB.
-#![allow(dead_code, unused_imports, reason = "each test binary uses a part of it")]
+#![allow(
+    dead_code,
+    unused_imports,
+    unused_macros,
+    reason = "each test binary uses a part of it"
+)]
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -8,8 +13,10 @@ use laravel::Application;
 use laravel::config::database::{ConnectionConfig, Database};
 use laravel::db::{AssertSqlSafe, DatabaseManager};
 use laravel::foundation::ApplicationBuilder;
+use laravel::testing::MakesConsoleRequests;
 
-/// Turns test functions into one test per database. Each gets an empty database of its own.
+/// Turns test functions into one test per database. Each gets an application with an empty database of its own, in which
+/// the migrations have run.
 ///
 /// The servers come from `LARAVEL_TEST_POSTGRES_URL`, `LARAVEL_TEST_MYSQL_URL` and `LARAVEL_TEST_MARIADB_URL`. Their
 /// tests are ignored by default, so that `cargo test` works without a server. The tests create and drop databases
@@ -20,7 +27,7 @@ macro_rules! on_each_database {
             $(
                 #[tokio::test]
                 async fn $test() -> laravel::Result<()> {
-                    $crate::support::app($crate::support::sqlite()).scope(super::$test).await
+                    $crate::support::run($crate::support::sqlite(), super::$test).await
                 }
             )*
         }
@@ -41,7 +48,7 @@ macro_rules! on_each_database {
                 async fn $test() -> laravel::Result<()> {
                     let test = concat!(module_path!(), "::", stringify!($test));
                     let connection = $crate::support::empty_database($variable, test).await?;
-                    $crate::support::app(connection).scope(super::$test).await
+                    $crate::support::run(connection, super::$test).await
                 }
             )*
         }
@@ -49,8 +56,14 @@ macro_rules! on_each_database {
 }
 pub(crate) use on_each_database;
 
-pub fn app(connection: ConnectionConfig) -> Application {
-    configure(connection).create()
+pub async fn run(
+    connection: ConnectionConfig,
+    test: impl AsyncFnOnce(Application) -> laravel::Result<()>,
+) -> laravel::Result<()> {
+    let app = configure(connection).create();
+    app.command("migrate").await.assert_successful();
+
+    app.scope(async || test(app.clone()).await).await
 }
 
 pub fn configure(connection: ConnectionConfig) -> ApplicationBuilder {

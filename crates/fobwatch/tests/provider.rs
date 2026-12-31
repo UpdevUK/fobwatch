@@ -1,18 +1,72 @@
-//! An application can add the provider and still reach its database.
+//! Adding Fobwatch to an application, with its settings.
 
 mod support;
 
-use laravel::db::{self, AssertSqlSafe};
+use fobwatch::FobwatchConfig;
+use laravel::foundation::ApplicationBuilder;
+use laravel::testing::MakesConsoleRequests;
 
-support::on_each_database! {
-    an_application_with_the_provider_reaches_its_database
+use crate::support::configure;
+
+fn with_env(settings: &[(&str, &str)]) -> ApplicationBuilder {
+    settings
+        .iter()
+        .fold(configure(support::sqlite()), |app, (name, value)| {
+            app.with_env(*name, *value)
+        })
 }
 
-async fn an_application_with_the_provider_reaches_its_database() -> laravel::Result<()> {
-    db::default_connection()?
-        .query(AssertSqlSafe("select 1".to_owned()))
-        .statement()
-        .await?;
+#[tokio::test]
+async fn reads_its_settings_from_the_environment() {
+    let app = configure(support::sqlite()).create();
+    let config = app.config().section::<FobwatchConfig>();
+    assert_eq!((config.path.as_str(), config.timezone.as_str()), ("fobwatch", "UTC"));
+    assert_eq!((config.max_parallel, config.output_kb), (10, 256));
 
-    Ok(())
+    let app = with_env(&[
+        ("FOBWATCH_PATH", "/admin/schedule/"),
+        ("FOBWATCH_TIMEZONE", "Europe/London"),
+        ("FOBWATCH_SERVER", "web-1"),
+    ])
+    .create();
+    let config = app.config().section::<FobwatchConfig>();
+    assert_eq!(config.timezone, "Europe/London");
+    assert_eq!(config.server.as_deref(), Some("web-1"));
+}
+
+#[tokio::test]
+async fn an_application_can_change_the_settings_in_code() {
+    let app = configure(support::sqlite())
+        .with_config(|config, _| config.section_mut::<FobwatchConfig>().max_parallel = 3)
+        .create();
+
+    assert_eq!(app.config().section::<FobwatchConfig>().max_parallel, 3);
+}
+
+#[tokio::test]
+async fn an_application_with_wrong_settings_does_not_start() {
+    let app = with_env(&[
+        ("FOBWATCH_PATH", "/"),
+        ("FOBWATCH_TIMEZONE", "Europe/Londn"),
+        ("FOBWATCH_SERVER", " "),
+        ("FOBWATCH_MAX_PARALLEL", "0"),
+        ("FOBWATCH_PICKUP_SECONDS", "31"),
+        ("FOBWATCH_OUTPUT_KB", "0"),
+    ])
+    .create();
+    let result = app.command("list").await;
+
+    result.assert_failed();
+    let error = format!("{}{}", result.output(), result.error_output());
+    println!("{error}");
+    for name in [
+        "PATH",
+        "TIMEZONE",
+        "SERVER",
+        "MAX_PARALLEL",
+        "PICKUP_SECONDS",
+        "OUTPUT_KB",
+    ] {
+        assert!(error.contains(&format!("`FOBWATCH_{name}`")), "{name}: {error}");
+    }
 }
