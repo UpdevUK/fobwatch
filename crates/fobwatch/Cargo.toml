@@ -45,6 +45,10 @@ name = "provider"
 required-features = ["database-sqlite"]
 
 [[test]]
+name = "run_pages"
+required-features = ["database-sqlite"]
+
+[[test]]
 name = "runs"
 required-features = ["database-sqlite"]
 

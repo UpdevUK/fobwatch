@@ -139,7 +139,7 @@ async fn shows_the_fields_of_the_command(app: Application) -> laravel::Result<()
 async fn creates_a_task(app: Application) -> laravel::Result<()> {
     app.travel_to(now());
     let answer = app.post(NEW).form(filled_in()).await;
-    answer.assert_redirect_to("/fobwatch").assert_session_has(
+    answer.assert_redirect_to("/fobwatch/tasks/1").assert_session_has(
         "fobwatch_done",
         "Saved. “Weekly report” runs next on 10 Jul 2026, 08:30, Europe/London.",
     );
@@ -268,7 +268,7 @@ async fn keeps_replaces_and_removes_a_secret(app: Application) -> laravel::Resul
     app.post(&address)
         .form(filled_in())
         .await
-        .assert_redirect_to("/fobwatch");
+        .assert_redirect_to(format!("/fobwatch/tasks/{}", task.id));
     assert_eq!(
         secrets().await?,
         (
@@ -332,7 +332,7 @@ async fn changes_a_task(app: Application) -> laravel::Result<()> {
     app.post(&address)
         .form(with(&[("description", "Daily report"), ("timing[days]", "all")]))
         .await
-        .assert_redirect_to("/fobwatch");
+        .assert_redirect_to(format!("/fobwatch/tasks/{}", task.id));
     let task = Task::query().sole().await?;
     assert_eq!(task.description, "Daily report");
     assert_eq!(task.timing()?, Timing::at([time("08:30"), time("17:00")]));
@@ -393,7 +393,7 @@ async fn repairs_what_cannot_be_read(app: Application) -> laravel::Result<()> {
     app.post(&address)
         .form(filled_in())
         .await
-        .assert_redirect_to("/fobwatch");
+        .assert_redirect_to(format!("/fobwatch/tasks/{}", task.id));
     let settings = Task::query().sole().await?.settings()?;
     assert_eq!(settings.arguments, Arguments::new().with("recipient", "Ada"));
     assert_eq!(settings.slack_webhook, None);

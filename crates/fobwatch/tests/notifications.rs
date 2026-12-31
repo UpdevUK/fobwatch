@@ -94,6 +94,8 @@ async fn sends_a_result_to_everybody(app: Application) -> laravel::Result<()> {
         ("+447700900123".into(), "Laravel: Nightly report succeeded.")
     );
 
+    let link = format!("http://localhost/fobwatch/runs/{}", sent[0].notification().run.id);
+    assert!(html.contains(&link) && text.contains(&link), "{text}");
     let slack = sent[0].message::<Slack>().unwrap();
     assert_eq!(slack.text(), "Nightly report succeeded");
     let slack = serde_json::to_string(slack)?;
@@ -101,6 +103,7 @@ async fn sends_a_result_to_everybody(app: Application) -> laravel::Result<()> {
         slack.contains("*Nightly report succeeded*") && slack.contains("demo:report"),
         "{slack}"
     );
+    assert!(slack.contains(&link), "{slack}");
     assert!(!slack.contains("t0ps3cret") && !slack.contains("Report: "), "{slack}");
 
     Ok(())
