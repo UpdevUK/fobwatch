@@ -1,6 +1,8 @@
 {% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import trail %}
 {% block title %}{{ __("Pause all tasks") }}{% endblock %}
 {% block content %}
-<h1>{{ __("Pause all tasks") }}</h1>
+{{ trail([(__("Tasks"), route("fobwatch::pages::tasks::index"))]) }}
+<div class="head"><h1>{{ __("Pause all tasks") }}</h1></div>
 {% include "fobwatch::pause.form" %}
 {% endblock %}

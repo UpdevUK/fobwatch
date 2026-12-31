@@ -4,17 +4,30 @@
 <input type="hidden" name="_method" value="{{ method }}">
 {%- endmacro %}
 
-{# How a run went. The words say it too, for people who don't see the colours. #}
-{% macro badge(status, label) -%}
-<span class="badge {{ status }}">{{ label }}</span>
+{# How a run went. The word says it too, for people who don't see the colours. #}
+{% macro state(status, label) -%}
+<span class="state {{ status }}">{{ label }}</span>
+{%- endmacro %}
+
+{# Where the page belongs. #}
+{% macro trail(links) -%}
+<nav class="trail" aria-label="{{ __("Where you are") }}">{% for label, url in links %}<a href="{{ url }}">{{ label }}</a>{% endfor %}</nav>
+{%- endmacro %}
+
+{# Whether a task starts by itself. #}
+{% macro switch(task, label) -%}
+<form method="post" action="{{ route("fobwatch::pages::tasks::disable" if task.enabled else "fobwatch::pages::tasks::enable", task.id) }}">
+    {{ csrf_field() }}
+    <button class="switch" role="switch" aria-checked="{{ "true" if task.enabled else "false" }}" aria-label="{{ label }}"><i aria-hidden="true"></i><span aria-hidden="true">{{ __("On") if task.enabled else __("Off") }}</span></button>
+</form>
 {%- endmacro %}
 
 {% macro pages(list) %}
 {% if list.last_page > 1 %}
 <nav class="pages" aria-label="{{ __("Pages of the list") }}">
-    {% if list.prev_page_url %}<a href="{{ list.prev_page_url }}" rel="prev">{{ __("Previous") }}</a>{% endif %}
+    {% if list.prev_page_url %}<a class="button" href="{{ list.prev_page_url }}" rel="prev">{{ __("Previous") }}</a>{% endif %}
     <span>{{ __("Page :page of :last", page=list.current_page, last=list.last_page) }}</span>
-    {% if list.next_page_url %}<a href="{{ list.next_page_url }}" rel="next">{{ __("Next") }}</a>{% endif %}
+    {% if list.next_page_url %}<a class="button" href="{{ list.next_page_url }}" rel="next">{{ __("Next") }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endmacro %}

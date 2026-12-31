@@ -14,9 +14,9 @@
 </head>
 <body>
     <a class="skip" href="#content">{{ __("Skip to the content") }}</a>
-    <header class="top">
+    <header class="top"><div class="wrap">
         <a class="name" href="{{ route("fobwatch::pages::tasks::index") }}">
-            <img src="{{ vendor_asset("fobwatch", "icon.svg") }}" alt="" width="28" height="28">
+            <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8.6V6.6"/><circle cx="16" cy="19" r="10.4"/><circle cx="16" cy="4" r="2.4"/><path stroke="#b8811f" d="M16 12.8V19l4.2 2.7"/></svg>
             Fobwatch
         </a>
         <nav aria-label="{{ __("Pages") }}">
@@ -27,13 +27,13 @@
             <a href="{{ route(handler) }}"{% if layout.section == section %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}
         </nav>
-    </header>
+    </div></header>
 
     {% if layout.silent %}
-    <div class="notice bad" role="alert"><p>{{ layout.silent }}</p></div>
+    <div class="notice bad wrap" role="alert"><p>{{ layout.silent }}</p></div>
     {% endif %}
     {% if layout.paused %}
-    <div class="notice warn">
+    <div class="notice warn wrap">
         <p>{{ layout.paused }}</p>
         <form method="post" action="{{ route("fobwatch::pages::pause::destroy") }}">
             {{ csrf_field() }}
@@ -43,7 +43,7 @@
     </div>
     {% endif %}
 
-    <main id="content" tabindex="-1">
+    <main class="wrap" id="content" tabindex="-1">
         {% if session("fobwatch_problem") %}
         <div class="notice bad" role="alert"><p>{{ session("fobwatch_problem") }}</p></div>
         {% endif %}
@@ -53,7 +53,7 @@
         {% block content %}{% endblock %}
     </main>
 
-    <footer>
+    <footer class="foot"><div class="wrap">
         <p>{{ __("Times are on the clocks of :zone unless another time zone is named.", zone=layout.timezone) }}</p>
         <form class="themes" method="post" action="{{ route("fobwatch::pages::theme::store") }}">
             {{ csrf_field() }}
@@ -64,6 +64,6 @@
                 {% endfor %}
             </div>
         </form>
-    </footer>
+    </div></footer>
 </body>
 </html>

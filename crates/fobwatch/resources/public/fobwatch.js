@@ -142,6 +142,21 @@
         setTimeout(follow, 1000);
     }
 
+    // The browser only lets a page copy over https, or on the same computer.
+    if (navigator.clipboard) {
+        const show = () => { for (const button of document.querySelectorAll('[data-copy]')) button.hidden = false; };
+        show();
+        for (const page of document.querySelectorAll('[data-live]')) new MutationObserver(show).observe(page, { childList: true, subtree: true });
+        document.addEventListener('click', async ({ target }) => {
+            if (!target.matches?.('[data-copy]')) return;
+            await navigator.clipboard.writeText(document.querySelector('[data-output]').textContent);
+            const label = target.textContent;
+            if (label === target.dataset.copied) return;
+            target.textContent = target.dataset.copied;
+            setTimeout(() => { target.textContent = label; }, 1500);
+        });
+    }
+
     // Whoever fills in a time means the choice beside it.
     for (const field of document.querySelectorAll('[data-chooses]')) {
         field.addEventListener('input', () => {

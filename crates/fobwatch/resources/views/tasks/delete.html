@@ -1,9 +1,10 @@
 {% extends "fobwatch::layout" %}
-{% from "fobwatch::parts" import hidden_method %}
+{% from "fobwatch::parts" import hidden_method, trail %}
 {% block title %}{{ __("Delete “:task”?", task=task.description) }}{% endblock %}
 {% block content %}
-<h1>{{ __("Delete “:task”?", task=task.description) }}</h1>
-<div class="stack">
+{{ trail([(__("Tasks"), route("fobwatch::pages::tasks::index")), (task.description, route("fobwatch::pages::task::show", task.id))]) }}
+<div class="head"><h1>{{ __("Delete “:task”?", task=task.description) }}</h1></div>
+<div class="stack box">
     {% if runs %}
     <p>{{ trans_choice(runs, "Its history goes too: 1 run with its output.", "Its history goes too: :count runs with their output.") }} {{ __("If it is running at the moment, it is stopped.") }}</p>
     {% else %}
@@ -13,7 +14,7 @@
     <form class="actions" method="post" action="{{ route("fobwatch::pages::edit::destroy", task.id) }}">
         {{ csrf_field() }}
         {{ hidden_method("DELETE") }}
-        <button class="danger">{{ __("Delete it") }}</button>
+        <button class="danger">{{ __("Delete task") }}</button>
         <a class="button" href="{{ route("fobwatch::pages::task::show", task.id) }}">{{ __("Cancel") }}</a>
     </form>
 </div>
