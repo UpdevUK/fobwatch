@@ -40,8 +40,8 @@ pub struct FobwatchConfig {
     pub max_parallel: u32,
 
     /// `FOBWATCH_PICKUP_SECONDS`: how often the scheduler looks for runs that somebody asked for. With 0 it looks once a
-    /// minute, and `schedule:run` ends when its commands have. It only stays longer if a run on another server has gone
-    /// silent, to find out whether that run is lost.
+    /// minute, and `schedule:run` ends when its commands have. If another process is running commands, on this server or
+    /// another, it stays about 15 seconds longer to see that they are alive, and about 45 if one of them is silent.
     #[env("FOBWATCH_PICKUP_SECONDS", default = 2)]
     pub pickup_seconds: u32,
 

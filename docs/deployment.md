@@ -23,7 +23,7 @@ A container usually runs one process, so give the scheduler its own container wi
 When the container is stopped, `schedule:work` starts no new minute. It finishes the current one, in which it can still start manual runs, and exits when all its commands have ended. That includes the tasks that your application schedules in code. Two settings matter for that:
 
 - **The grace period.** Docker kills a stopping container after 10 seconds, Kubernetes after 30. Make it at least a minute longer than your longest command takes, with `stop_grace_period` in Docker Compose or `terminationGracePeriodSeconds` in Kubernetes. Runs that are killed show up as "Lost".
-- **`FOBWATCH_PICKUP_SECONDS=0`**, if a stop shouldn't take up to a minute. The scheduler then exits as soon as its commands have ended. In return, manual runs can take up to a minute to start. If another server is running commands, the scheduler may stay until the end of the minute to check that the server is still alive.
+- **`FOBWATCH_PICKUP_SECONDS=0`**, if a stop shouldn't take up to a minute. The scheduler then exits as soon as its commands have ended. In return, manual runs can take up to a minute to start. If another scheduler process is running commands, on this server or another, the scheduler may stay about 45 seconds longer to check that the process is still alive.
 
 Without `FOBWATCH_SERVER`, the pages show the container's host name, which is a random ID in Docker. Set a readable name if you run a single scheduler container. If you run several copies, leave it unset, because each one needs a different name.
 

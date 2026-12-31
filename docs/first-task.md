@@ -94,6 +94,6 @@ Scheduled runs are added to the same list. After a few weeks, the page of a task
 
 ![The page of a task, with a chart of its last run times, its runs and its settings](images/task.png)
 
-**Edit** opens the same form again. If somebody else has saved the task since you opened it, your changes aren't saved at first and the form says so. Save again to replace the other person's settings, or reload the page to see them.
+**Edit** opens the same form again. If somebody else has saved the task since you opened it, your changes aren't saved at first and the form says so. Save again to replace the other person's settings, or click **Open the task** to see them first.
 
 If you have only just started `schedule:work`, the first run waits for the next full minute. If a run stays at "Waiting" for longer than that, see [troubleshooting](troubleshooting.md#a-run-stays-at-waiting).
