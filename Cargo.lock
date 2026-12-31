@@ -1003,6 +1003,7 @@ dependencies = [
  "fobwatch",
  "laravel-rust",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
