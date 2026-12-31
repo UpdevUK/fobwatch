@@ -221,6 +221,11 @@ async fn tells_that_a_task_works_again_in_the_order_of_the_results(app: Applicat
     run(&app, id).await;
     assert_eq!(subjects(&notifications).len(), 1);
 
+    // A failure that comes while this result is still being dealt with is news of its own.
+    ended(id, "failed", "one", 95).await;
+    run(&app, id).await;
+    assert_eq!(subjects(&notifications).len(), 1);
+
     Ok(())
 }
 

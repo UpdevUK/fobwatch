@@ -19,6 +19,7 @@ support::on_each_database! {
     keeps_a_result_that_took_long
     keeps_a_lost_run_for_a_day
     keeps_the_last_result_when_newer_runs_were_stopped
+    keeps_the_last_result_of_each_server
     deletes_many_at_once
     deletes_old_runs_of_commands_without_a_task
     forgets_a_server_after_a_day
@@ -146,6 +147,26 @@ async fn keeps_the_last_result_when_newer_runs_were_stopped(app: Application) ->
     tasks::stop_run(run.id, "test").await?;
     let left: Vec<i64> = Run::query().order_by(Run::id).pluck(Run::id).await?;
     assert_eq!((task.keep_runs, left), (Some(1), vec![2, 4]));
+
+    Ok(())
+}
+
+async fn keeps_the_last_result_of_each_server(app: Application) -> laravel::Result<()> {
+    // On the first server, the run that started first ended last.
+    let id = task(
+        &app,
+        Some(1),
+        None,
+        &[("failed", 2), ("succeeded", 3), ("failed", 4), ("succeeded", 5)],
+    )
+    .await;
+    db::query!("UPDATE fobwatch_tasks SET every_server = TRUE")
+        .update()
+        .await?;
+    db::query!("UPDATE fobwatch_runs SET server = CASE WHEN id < 3 THEN 'one' ELSE 'two' END")
+        .update()
+        .await?;
+    assert_eq!(left_after_a_run(&app, id).await, [1, 3, 5]);
 
     Ok(())
 }

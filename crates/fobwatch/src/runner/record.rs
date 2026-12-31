@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use laravel::db;
+use laravel::time::Timestamp;
 
 use super::child::Ending;
 use crate::models::Run;
@@ -32,8 +33,8 @@ pub(crate) enum Claimed {
 #[derive(Debug)]
 pub(super) struct Finished {
     pub(super) run: Run,
-    /// Whether others took it for lost before.
-    pub(super) corrected: bool,
+    /// When others took it for lost, if they did.
+    pub(super) lost_at: Option<Timestamp>,
 }
 
 /// Tries to turn a waiting run into one that this process runs.
@@ -126,8 +127,17 @@ pub(super) async fn finish(
     } = ending;
     let never_started = *status == CouldNotStart;
     let duration = i64::try_from(duration.as_millis()).ok().filter(|_| !never_started);
-    let mut corrected = false;
+    let mut lost_at = None;
     for from in [running, lost] {
+        if from == lost {
+            // The time of the result takes its place.
+            let ended: Vec<Option<Timestamp>> = db::query!(
+                "SELECT finished_at FROM fobwatch_runs WHERE id = {id} AND claim = {claim} AND status = {lost}"
+            )
+            .select_as()
+            .await?;
+            lost_at = ended.first().map(|ended| ended.unwrap_or(now));
+        }
         let changed = db::query!(
             "UPDATE fobwatch_runs
              SET status = {status}, reason = {reason}, exit_code = {exit_code}, duration_ms = {duration},
@@ -138,7 +148,6 @@ pub(super) async fn finish(
         .update()
         .await?;
         if changed > 0 {
-            corrected = from == lost;
             break;
         }
     }
@@ -153,7 +162,7 @@ pub(super) async fn finish(
     Ok(Run::find(id)
         .await?
         .filter(|run| run.claim.as_ref() == Some(claim) && !run.status.is_active())
-        .map(|run| Finished { run, corrected }))
+        .map(|run| Finished { run, lost_at }))
 }
 
 /// Shows that this process still looks after a run. Also after one that others took for lost, so that nobody is told so

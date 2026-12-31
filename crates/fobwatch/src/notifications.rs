@@ -24,6 +24,7 @@ use laravel::notification;
 use laravel::notification::{ReceivesMail, ReceivesSlack, ReceivesSms};
 use laravel::slack::{self, Button, Route, Section};
 use laravel::sms::PhoneNumber;
+use laravel::time::Timestamp;
 use laravel::view::{data, view};
 
 use crate::models::RunStatus::{CouldNotStart, Failed, Lost, Skipped, Stopped, Succeeded, TimedOut};
@@ -134,9 +135,9 @@ impl RunReport {
 
 /// Sends the result of a run to whoever wants to know. Failures are reported, because the run is over anyway.
 ///
-/// `corrected` says that the run counted as lost before.
-pub(crate) async fn send(run: &Run, corrected: bool) {
-    let (recipients, report) = match panics::catch(prepare(run, corrected)).await {
+/// `lost_at` says when the run was taken for lost, if it was.
+pub(crate) async fn send(run: &Run, lost_at: Option<Timestamp>) {
+    let (recipients, report) = match panics::catch(prepare(run, lost_at)).await {
         Ok(Some(prepared)) => prepared,
         Ok(None) => return,
         Err(error) => return laravel::report(error),
@@ -155,7 +156,7 @@ pub(crate) async fn send(run: &Run, corrected: bool) {
     }
 }
 
-async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Vec<Recipient>, RunReport)>> {
+async fn prepare(run: &Run, lost_at: Option<Timestamp>) -> laravel::Result<Option<(Vec<Recipient>, RunReport)>> {
     let never_ran = run.status == Skipped || (run.status == Stopped && run.started_at.is_none());
     let Some(task_id) = run.task_id.filter(|_| run.kind != RunKind::OneOff && !never_ran) else {
         return Ok(None);
@@ -169,7 +170,7 @@ async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Vec<Reci
     let recovered = !run.status.is_failure()
         && run.status != Stopped
         && task.notify_on == NotifyOn::FailureAndRecovery
-        && works_again(&task, run, corrected).await?;
+        && works_again(&task, run, lost_at).await?;
     let wanted = match task.notify_on {
         NotifyOn::EveryRun => true,
         NotifyOn::Failure => run.status.is_failure(),
@@ -243,27 +244,30 @@ async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Vec<Reci
 const RESULTS: [RunStatus; 5] = [Succeeded, Failed, TimedOut, CouldNotStart, Lost];
 
 /// Whether a run that worked ends a time in which the task didn't.
-async fn works_again(task: &Task, run: &Run, corrected: bool) -> laravel::Result<bool> {
+///
+/// Runs can overlap, so what counts is the order in which they ended. That is the order in which people heard of them.
+async fn works_again(task: &Task, run: &Run, lost_at: Option<Timestamp>) -> laravel::Result<bool> {
+    let Some(ended) = run.finished_at else { return Ok(false) };
     let mut others = Run::query()
         .filter(Run::task_id.eq(task.id))
-        .filter(Run::id.ne(run.id))
-        .filter(Run::status.is_in(RESULTS));
+        .filter(Run::status.is_in(RESULTS))
+        .filter(Run::finished_at.lt(ended) | (Run::finished_at.eq(ended) & Run::id.lt(run.id)));
     if task.every_server {
         others = others.filter(Run::server.eq(run.server.clone()));
     }
-    if corrected {
-        // People heard that it was lost. By now a newer run may have told them more.
-        return Ok(!others.filter(Run::id.gt(run.id)).exists().await?);
-    }
-
-    // Runs can overlap. What counts is the order in which people heard of them.
     let before = others
         .order_by(Run::finished_at.desc())
         .order_by(Run::id.desc())
         .first()
         .await?;
 
-    Ok(before.is_some_and(|run| run.status.is_failure()))
+    Ok(match (before, lost_at) {
+        // People heard that this run was lost. Only a success after that has told them that the task works.
+        (before, Some(lost_at)) => {
+            before.is_none_or(|before| before.status.is_failure() || before.finished_at <= Some(lost_at))
+        }
+        (before, None) => before.is_some_and(|before| before.status.is_failure()),
+    })
 }
 
 /// The end of a text, from the start of a line if that is near. `most` limits what it takes as HTML.

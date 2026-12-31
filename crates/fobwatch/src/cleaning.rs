@@ -45,9 +45,12 @@ pub(crate) async fn after(run: &Run) -> laravel::Result<()> {
     // A later run is compared with the last result, to tell people that the task works again.
     let mut never: Vec<i64> = if task.every_server {
         db::query!(
-            "SELECT MAX(id) FROM fobwatch_runs
-             WHERE task_id = {task_id} AND status NOT IN ({waiting}, {running}, {skipped}, {stopped})
-             GROUP BY server"
+            "SELECT id FROM (
+               SELECT id, ROW_NUMBER() OVER (PARTITION BY server ORDER BY finished_at DESC, id DESC) AS place
+               FROM fobwatch_runs
+               WHERE task_id = {task_id} AND status NOT IN ({waiting}, {running}, {skipped}, {stopped})
+             ) AS results
+             WHERE place = 1"
         )
         .select_as()
         .await?

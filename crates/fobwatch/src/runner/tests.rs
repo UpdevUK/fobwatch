@@ -12,6 +12,7 @@ use laravel::db;
 use laravel::event;
 use laravel::notification;
 use laravel::testing::MakesConsoleRequests;
+use laravel::time::ToSpan;
 use tokio::sync::watch;
 
 use super::child::{Child, Ending};
@@ -415,27 +416,68 @@ async fn a_late_result_replaces_lost_but_not_the_result_of_others() {
             run(started, claim, receiver, false).await;
             assert_eq!(Run::find_or_fail(id).await.unwrap().status, ends_as);
         }
+    })
+    .await;
+}
 
-        // Whoever heard that it was lost hears that it wasn't.
-        let settings = TaskSettings {
-            email: Some("ops@example.com".into()),
-            notify_on: NotifyOn::FailureAndRecovery,
-            ..TaskSettings::new("Say", "demo:say", Timing::every_minutes(1))
-        };
-        let task = tasks::create(settings, "test").await.unwrap();
-        let id = tasks::run_now(task.id, "test").await.unwrap().id;
-        let Claimed::Ours(claim) = claim(id, &worker("one"), None).await.unwrap() else {
-            panic!("the run is free");
-        };
-        let started = Run::find_or_fail(id).await.unwrap();
-        db::query!("UPDATE fobwatch_runs SET status = 'lost' WHERE id = {id}")
-            .update()
-            .await
-            .unwrap();
-        let notifications = notification::fake();
-        let (_orders, receiver) = watch::channel(Order::Run);
-        run(started, claim, receiver, false).await;
-        notifications.assert_sent_where::<RunReport>(|sent| sent.mail().unwrap().subject() == "Say works again");
+#[tokio::test]
+async fn people_hear_that_a_lost_run_worked() {
+    let app = application(script());
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        // How another run of the task ended, how many minutes after this one was lost, and who hears of it.
+        for (other, minutes, is_told) in [
+            (None, 0, true),
+            (Some("succeeded"), -1, true),
+            (Some("lost"), 1, true),
+            (Some("failed"), 1, true),
+            // People already know from this one that the task works.
+            (Some("succeeded"), 1, false),
+        ] {
+            let settings = TaskSettings {
+                email: Some("ops@example.com".into()),
+                notify_on: NotifyOn::FailureAndRecovery,
+                ..TaskSettings::new("Say", "demo:say", Timing::every_minutes(1))
+            };
+            let task_id = tasks::create(settings, "test").await.unwrap().id;
+            let id = tasks::run_now(task_id, "test").await.unwrap().id;
+            let Claimed::Ours(claim) = claim(id, &worker("one"), None).await.unwrap() else {
+                panic!("the run is free");
+            };
+            let started = Run::find_or_fail(id).await.unwrap();
+            let lost = laravel::now().timestamp() - 5.minutes();
+            db::query!("UPDATE fobwatch_runs SET status = 'lost', finished_at = {lost} WHERE id = {id}")
+                .update()
+                .await
+                .unwrap();
+            if let Some(other) = other {
+                let ended = lost + minutes.minutes();
+                db::query!(
+                    "INSERT INTO fobwatch_runs
+                         (task_id, kind, command, command_line, status, finished_at, created_at, updated_at)
+                     VALUES ({task_id}, 'manual', 'demo:say', 'demo:say', {other}, {ended}, {ended}, {ended})"
+                )
+                .insert()
+                .await
+                .unwrap();
+            }
+
+            let notifications = notification::fake();
+            let (_orders, receiver) = watch::channel(Order::Run);
+            run(started, claim, receiver, false).await;
+            let case = format!("{other:?} after {minutes} minutes");
+            assert_eq!(
+                Run::find_or_fail(id).await.unwrap().status,
+                RunStatus::Succeeded,
+                "{case}"
+            );
+            if is_told {
+                notifications
+                    .assert_sent_where::<RunReport>(|sent| sent.mail().unwrap().subject() == "Say works again");
+            } else {
+                notifications.assert_nothing_sent();
+            }
+        }
     })
     .await;
 }
