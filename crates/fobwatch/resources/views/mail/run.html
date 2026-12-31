@@ -14,6 +14,7 @@
 {% if run.requested_by_name %}<tr><th>{{ __("Started by") }}</th><td>{{ run.requested_by_name }}</td></tr>{% endif %}
 </table>
 {% endcall %}
+{{ mail.button(__("Open the run"), link) }}
 {% if output %}
 <p><strong>{{ __("Output") }}</strong>{% if truncated %} {{ __("(only the end)") }}{% endif %}</p>
 <pre style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5;">{{ output }}</pre>
