@@ -62,7 +62,7 @@ impl Line {
             status: run.status,
             label: words::status(run.status),
             reason: words::reason(&run),
-            time: moment::on_clock(run.started_at.or(run.due_at).unwrap_or(run.created_at), timezone),
+            time: moment::on_clock(moment::stands_for(run.started_at, run.due_at, run.created_at), timezone),
             took: run.duration_ms.map(words::duration),
             by: (run.kind != RunKind::Scheduled).then(|| by(&run)),
             command_line: run.command_line,
@@ -170,7 +170,7 @@ pub async fn show(Params(run): Params<i64>, request: Request) -> laravel::Result
         Some(task) => task.timezone.clone(),
         None => laravel::config().section::<FobwatchConfig>().timezone.clone(),
     };
-    let show = |moment: Option<Timestamp>| moment.map(|moment| moment::show(moment, &timezone));
+    let show = |moment: Option<Timestamp>| moment.map(|moment| moment::on_clock(moment, &timezone));
     let title = task
         .as_ref()
         .map_or_else(|| run.command.clone(), |task| task.description.clone());
@@ -201,7 +201,7 @@ pub async fn show(Params(run): Params<i64>, request: Request) -> laravel::Result
             stopping => run.status.is_active() && run.stop_requested_at.is_some(),
             // An output that is empty is as good as none.
             output => output.filter(|output| !output.output.is_empty()),
-            title, took, task, run,
+            title, took, timezone, task, run,
         },
     )
     .fragment_if(request.ajax(), "live")

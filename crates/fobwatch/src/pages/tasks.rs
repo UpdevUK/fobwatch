@@ -11,6 +11,7 @@ use laravel::view::View;
 use serde::Serialize;
 
 use super::layout::Layout;
+use super::recent::{self, Recent};
 use super::{back_with, sender};
 use crate::cleaning::KEEP_SKIPPED;
 use crate::models::{Run, RunStatus, Task};
@@ -68,6 +69,7 @@ struct Line {
     timezone: Option<String>,
     enabled: bool,
     last: Option<LastRun>,
+    recent: Option<Recent>,
     average: Option<String>,
     next: String,
     skipped: Option<String>,
@@ -287,6 +289,11 @@ async fn lines(entries: Vec<Entry>, starts: Starts) -> laravel::Result<Vec<Line>
         .filter(col("task_id").is_in(&ids) & col("status").eq(RunStatus::Skipped))
         .get()
         .await?;
+    let zones: HashMap<i64, String> = entries
+        .iter()
+        .map(|entry| (entry.task.id, entry.task.timezone.clone()))
+        .collect();
+    let mut recent = recent::of_tasks(&zones).await?;
     let timezone = laravel::config().section::<FobwatchConfig>().timezone.clone();
 
     Ok(entries
@@ -312,8 +319,12 @@ async fn lines(entries: Vec<Entry>, starts: Starts) -> laravel::Result<Vec<Line>
                 last: last_run.and_then(|id| last_runs.remove(&id)).map(|run| LastRun {
                     status: run.status,
                     label: words::status(run.status),
-                    time: moment::on_clock(run.started_at.unwrap_or(run.created_at), &task.timezone),
+                    time: moment::on_clock(
+                        moment::stands_for(run.started_at, run.due_at, run.created_at),
+                        &task.timezone,
+                    ),
                 }),
+                recent: recent.remove(&task.id),
                 #[expect(clippy::cast_possible_truncation, reason = "nobody notices half a millisecond")]
                 average: average.map(|average| words::duration(average.round() as i64)),
                 next: words::next(&next.unwrap_or_else(|| starts.next(&task)), &task.timezone),

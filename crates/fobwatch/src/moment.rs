@@ -64,6 +64,11 @@ pub(crate) fn of_run(run: &Occurrence, zone: &str) -> String {
     }
 }
 
+/// The time that stands for a run: when it started, or when it should have.
+pub(crate) fn stands_for(started: Option<Timestamp>, due: Option<Timestamp>, created: Timestamp) -> Timestamp {
+    started.or(due).unwrap_or(created)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
