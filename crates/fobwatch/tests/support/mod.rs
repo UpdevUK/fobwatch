@@ -75,7 +75,12 @@ pub fn configure(connection: ConnectionConfig) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
-            providers.add(Fobwatch::new().allow_commands(["demo:*"]).binary(PROGRAM));
+            providers.add(
+                Fobwatch::new()
+                    .allow_commands(["demo:*"])
+                    .binary(PROGRAM)
+                    .access_when(|_| Some("Grace".into())),
+            );
         })
         .with_commands(|commands, _| commands::add(commands))
         .with_config(move |config, _| {

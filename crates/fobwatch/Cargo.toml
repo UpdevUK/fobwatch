@@ -25,6 +25,10 @@ tracing = "0.1"
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [[test]]
+name = "access"
+required-features = ["database-sqlite"]
+
+[[test]]
 name = "cleaning"
 required-features = ["database-sqlite"]
 
@@ -50,6 +54,10 @@ required-features = ["database-sqlite"]
 
 [[test]]
 name = "tables"
+required-features = ["database-sqlite"]
+
+[[test]]
+name = "task_list"
 required-features = ["database-sqlite"]
 
 [[test]]
