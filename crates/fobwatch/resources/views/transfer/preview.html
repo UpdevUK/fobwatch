@@ -1,0 +1,88 @@
+{% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import trail %}
+{% block title %}{{ __("Import tasks") }}{% endblock %}
+{% block content %}
+{{ trail([(__("Tasks"), route("fobwatch::pages::tasks::index"))]) }}
+<div class="head">
+    <div>
+        <h1>{{ __("Import tasks") }}</h1>
+        <p>{{ __("Nothing is saved yet. Tasks that aren't in the file stay as they are.") }}</p>
+    </div>
+</div>
+{% if problem %}
+<div class="notice bad" role="alert"><p>{{ problem }}</p></div>
+{% endif %}
+
+{% if lines %}
+<form method="post" action="{{ route("fobwatch::pages::transfer::store") }}" enctype="multipart/form-data">
+    {{ csrf_field() }}
+    <input type="hidden" name="text" value="{{ text }}">
+    <input type="hidden" name="seen" value="{{ seen }}">
+    {% for line in lines %}
+    {% set place = line.place %}
+    {% set telling = line.blocked or (line.ticked and not first) %}
+    <section class="step box" aria-label="{{ line.name }}">
+        <h2><label class="choice">
+            <input type="checkbox" name="take[{{ place }}]"{% if line.ticked %} checked{% endif %}{% if line.blocked %} disabled{% endif %}>
+            {{ line.name }}
+            <span class="tag">{{ __("Can't be imported") if line.blocked else __("New") if line.new else __("Changes") }}</span>
+        </label></h2>
+        {% if telling %}
+        {% for problem in line.problems if not (problem.argument and line.missing|selectattr("argument", "equalto", problem.argument)|list) %}
+        <p class="problem">{% if problem.argument %}{{ problem.argument }}: {% endif %}{{ __(problem.message) }}</p>
+        {% endfor %}
+        {% endif %}
+        {% if not line.blocked %}
+        <dl class="facts">
+            {% for change in line.changes if not (line.new and change.to == line.name) %}
+            <div><dt>{{ change.what }}</dt><dd>
+                {%- if change.from is not none %}<del>{{ change.from }}</del> <ins>{{ change.to }}</ins>{% else %}{{ change.to }}{% endif -%}
+            </dd></div>
+            {% endfor %}
+        </dl>
+        {% if line.missing %}
+        <p class="help">{{ __("The file doesn't hold these values, because they are secret.") }}</p>
+        {% for value in line.missing %}
+        {% set id = "secret-" ~ place ~ "-" ~ loop.index %}
+        {% set name = "secrets[" ~ place ~ "][" ~ value.argument ~ "]" if value.argument else "slack[" ~ place ~ "]" %}
+        {% set wrong = (line.problems|selectattr("argument", "equalto", value.argument)|list) if telling and value.argument else [] %}
+        <div class="field">
+            <label for="{{ id }}">{{ value.label }}{% if not value.required %} <span class="help">{{ __("optional") }}</span>{% endif %}</label>
+            {% if value.list %}
+            <textarea id="{{ id }}" name="{{ name }}" rows="3" autocomplete="off" aria-describedby="{{ id }}-help"{% if wrong %} aria-invalid="true"{% endif %}></textarea>
+            {% else %}
+            <input id="{{ id }}" name="{{ name }}" type="password" autocomplete="new-password" aria-describedby="{{ id }}-help"{% if wrong %} aria-invalid="true"{% endif %}>
+            {% endif %}
+            <div id="{{ id }}-help">
+                {% for problem in wrong %}<p class="problem">{{ __(problem.message) }}</p>{% endfor %}
+                {% if value.list %}<p class="help">{{ __("Write each value on a line of its own.") }}</p>{% endif %}
+                {% if line.again %}<p class="help">{{ __("Type it again. For safety it isn't sent back.") }}</p>{% endif %}
+            </div>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endif %}
+    </section>
+    {% endfor %}
+    {% if lines|selectattr("new")|list %}
+    <div class="field">
+        <label class="choice"><input type="checkbox" name="enable" value="1"{% if enable %} checked{% endif %} aria-describedby="enable-help"> {{ __("Switch on the new tasks that are on in the file") }}</label>
+        <p class="help" id="enable-help">{{ __("Without this they are off, so you can look at them first. A task that lacks a secret stays off in any case.") }}</p>
+    </div>
+    {% endif %}
+    {% if same %}
+    <p class="help">{{ __("Here already, and the same: :tasks.", tasks=same|join(", ")) }}</p>
+    {% endif %}
+    <div class="actions save">
+        <button class="main">{{ __("Import the ticked tasks") }}</button>
+        <a href="{{ route("fobwatch::pages::tasks::index") }}">{{ __("Cancel") }}</a>
+    </div>
+</form>
+{% else %}
+<div class="empty">
+    <h2>{{ __("Nothing would change") }}</h2>
+    <p>{{ __("All tasks of this file are here already, with the same settings.") }}</p>
+    <a class="button" href="{{ route("fobwatch::pages::tasks::index") }}">{{ __("Back to the tasks") }}</a>
+</div>
+{% endif %}
+{% endblock %}

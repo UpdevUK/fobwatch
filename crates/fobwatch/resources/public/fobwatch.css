@@ -134,6 +134,7 @@ tr.off .title { color: var(--soft); }
 .empty { padding: 3rem 1.5rem; text-align: center; background: var(--paper); border: 1px solid var(--line); border-radius: var(--round); }
 .empty p { margin: .35rem auto 1.25rem; max-width: 34rem; color: var(--soft); }
 .empty > :last-child { margin-bottom: 0; }
+.empty .actions { justify-content: center; }
 p.empty { margin: 0; max-width: none; color: var(--soft); }
 
 /* How a run went: a dot and a word */
@@ -177,6 +178,17 @@ p.empty { margin: 0; max-width: none; color: var(--soft); }
 .list .switch { min-height: 1.5rem; margin-block: -.1rem; }
 .list .switch span { display: none; }
 .list td > form > button:not(.switch) { min-height: 1.9rem; padding-inline: .65rem; margin-block: -.3rem; font-size: var(--small); }
+
+/* The tasks of a file, before they are imported */
+.moves { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; margin-top: 2.25rem; font-size: var(--small); color: var(--soft); }
+.step { max-width: 48rem; padding: .85rem 1.25rem; margin-bottom: 1rem; }
+.step h2 { margin: 0; font-size: .9375rem; }
+.step .facts { margin-top: .6rem; }
+.step .facts + .help { margin: .9rem 0 .6rem; }
+.step .field:last-child { margin-bottom: .5rem; }
+.step del { color: var(--soft); }
+.step ins { text-decoration: none; font-weight: 500; }
+.step del::after { content: " → "; display: inline-block; white-space: pre; text-decoration: none; }
 
 /* What runs next, like the pages of a diary */
 .pages.before { justify-content: flex-start; margin: 0 0 1.25rem; }
