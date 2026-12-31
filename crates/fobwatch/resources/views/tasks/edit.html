@@ -18,8 +18,11 @@
 {% endmacro %}
 
 {% macro tick(name, label, on, help="") %}
+{% set problem = problems[name] %}
+{% set hints = [name ~ "-help" if help, name ~ "-problem" if problem]|select|join(" ") %}
 <div class="field">
-    <label class="choice"><input type="checkbox" name="{{ name }}"{% if on %} checked{% endif %}{% if help %} aria-describedby="{{ name }}-help"{% endif %}> {{ label }}</label>
+    <label class="choice"><input type="checkbox" name="{{ name }}"{% if on %} checked{% endif %}{% if problem %} aria-invalid="true"{% endif %}{% if hints %} aria-describedby="{{ hints }}"{% endif %}> {{ label }}</label>
+    {{ said(name) }}
     {% if help %}<p class="help" id="{{ name }}-help">{{ help }}</p>{% endif %}
 </div>
 {% endmacro %}

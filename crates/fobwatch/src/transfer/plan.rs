@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use super::file::{FileTask, Unreadable};
 use crate::commands::{Catalogue, FieldKind};
-use crate::events::{TaskCreated, TaskUpdated, tell};
+use crate::events::{TaskCreated, tell};
 use crate::models::Task;
 use crate::{Arguments, ChangedBy, TaskSettings, tasks, words};
 
@@ -82,6 +82,12 @@ pub(crate) struct Problem {
     pub(crate) message: String,
 }
 
+/// A task that an import has saved.
+enum Saved {
+    Created(Task),
+    Replaced(tasks::Replaced),
+}
+
 /// How many tasks an import has created and changed.
 #[derive(Debug, Default)]
 pub(crate) struct Done {
@@ -148,12 +154,12 @@ impl Plan {
                     continue;
                 };
                 let result = match step.action {
-                    Action::Create => tasks::insert(uuid, settings, by).await,
-                    Action::Update(id) => tasks::replace(id, settings, by).await,
+                    Action::Create => tasks::insert(uuid, settings, by).await.map(Saved::Created),
+                    Action::Update(id) => tasks::replace(id, settings, by).await.map(Saved::Replaced),
                     Action::Keep | Action::Nothing => continue,
                 };
                 match result.map_err(tasks::refused) {
-                    Ok(task) => saved.push((step.action, task)),
+                    Ok(task) => saved.push(task),
                     Err(ValidationError::Invalid(problems)) => {
                         refused = Some((step.place, in_words(&problems)));
                         return Err(laravel::Error::msg("A listener refused a task of the import"));
@@ -172,13 +178,16 @@ impl Plan {
         };
 
         let mut done = Done::default();
-        for (action, task) in saved {
-            if action == Action::Create {
-                done.created += 1;
-                tell(TaskCreated::new(&task, by).dispatch().await);
-            } else {
-                done.updated += 1;
-                tell(TaskUpdated::new(&task, by).dispatch().await);
+        for saved in saved {
+            match saved {
+                Saved::Created(task) => {
+                    done.created += 1;
+                    tell(TaskCreated::new(&task, by).dispatch().await);
+                }
+                Saved::Replaced(replaced) => {
+                    done.updated += 1;
+                    replaced.tell(by).await;
+                }
             }
         }
 

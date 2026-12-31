@@ -326,13 +326,21 @@ async fn tells_the_application(_: Application) -> laravel::Result<()> {
     // Nothing changes, so there is nothing to tell.
     tasks::disable(id, "Ada").await?;
     tasks::enable(id, "Ada").await?;
+    // The form switches tasks on and off with all the other settings.
+    let off = TaskSettings {
+        enabled: false,
+        ..report()
+    };
+    tasks::update(id, off, "Grace").await?;
     tasks::delete(id, "Ada").await?;
 
-    events.assert_dispatched_times::<TaskSaving>(4);
+    events.assert_dispatched_times::<TaskSaving>(5);
     assert_eq!(events.dispatched::<TaskSaving>()[0].task_id, None);
     events.assert_dispatched_where::<TaskCreated>(|event| event.task_id == id && event.by.name() == "Ada");
     events.assert_dispatched_where::<TaskUpdated>(|event| event.by.name() == "Grace");
-    events.assert_dispatched_times::<TaskDisabled>(1);
+    events.assert_dispatched_times::<TaskUpdated>(2);
+    events.assert_dispatched_times::<TaskDisabled>(2);
+    events.assert_dispatched_where::<TaskDisabled>(|event| event.by.name() == "Grace");
     events.assert_dispatched_times::<TaskEnabled>(1);
     events.assert_dispatched_times::<TaskDeleting>(1);
     events.assert_dispatched_where::<TaskDeleted>(|event| event.description == "Daily report");

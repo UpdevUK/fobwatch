@@ -3,14 +3,17 @@
 
 mod support;
 
+use fobwatch::events::TaskSaving;
 use fobwatch::models::{NotifyOn, Run, RunKind, RunStatus, Task};
 use fobwatch::timing::{ClockTime, Weekday};
 use fobwatch::{Arguments, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::db;
+use laravel::event::Event;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use laravel::validation::invalid;
 
 support::on_each_database! {
     asks_for_the_command_first
@@ -482,4 +485,35 @@ async fn asks_before_it_deletes(app: Application) -> laravel::Result<()> {
     app.delete(&address).await.assert_not_found();
 
     Ok(())
+}
+
+/// The other fields show their messages the same way. A tick has no rule of its own, so only a listener refuses one.
+#[tokio::test]
+async fn shows_what_a_listener_says_about_a_tick() -> laravel::Result<()> {
+    let app = support::configure(support::sqlite())
+        .with_events(|events, _| {
+            events.listen(async |event: Event<TaskSaving>| {
+                if !event.enabled {
+                    invalid!(enabled => "The report has to stay on.");
+                }
+                Ok(())
+            });
+        })
+        .create();
+    app.command("migrate").await.assert_successful();
+
+    app.scope(async || {
+        let mut fields = filled_in();
+        fields.retain(|(name, _)| *name != "enabled");
+        app.post(NEW)
+            .form(fields)
+            .await
+            .assert_unprocessable()
+            .assert_see_html(r#"aria-describedby="enabled-help enabled-problem""#)
+            .assert_see_html(r#"<p class="problem" id="enabled-problem">The report has to stay on.</p>"#);
+        assert_eq!(Task::query().count().await?, 0);
+
+        Ok(())
+    })
+    .await
 }
