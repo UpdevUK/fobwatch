@@ -1,10 +1,13 @@
 use std::path::PathBuf;
 
+use laravel::auth::{Ability, Authenticatable};
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
+use laravel::http::{IntoMiddleware, MiddlewareGroup, Request};
 
 use crate::commands::CommandRules;
+use crate::pages::{self, access};
 use crate::runner::RunnerOptions;
 use crate::{FobwatchConfig, cli, scheduler};
 
@@ -26,6 +29,8 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 pub struct Fobwatch {
     commands: CommandRules,
     runner: RunnerOptions,
+    access: Option<MiddlewareGroup>,
+    middleware: Vec<MiddlewareGroup>,
 }
 
 impl Fobwatch {
@@ -73,6 +78,75 @@ impl Fobwatch {
         self
     }
 
+    /// Opens the pages to the users that a policy method allows. Guests are sent to the login.
+    ///
+    /// The second argument returns what to call a user on the pages, which say who changed or ran something.
+    ///
+    /// ```
+    /// # use laravel::auth::{Authenticatable, policy};
+    /// # #[derive(Clone, serde::Serialize)]
+    /// # pub struct User { pub id: i64, pub name: String, pub is_admin: bool }
+    /// # impl Authenticatable for User {
+    /// #     type Id = i64;
+    /// #     fn auth_id(&self) -> i64 { self.id }
+    /// #     fn auth_password(&self) -> Option<&laravel::hash::PasswordHash> { None }
+    /// #     fn remember_token(&self) -> Option<&str> { None }
+    /// # }
+    /// use fobwatch::Fobwatch;
+    ///
+    /// pub struct SchedulePolicy;
+    ///
+    /// #[policy]
+    /// impl SchedulePolicy {
+    ///     pub fn manage(user: &User) -> bool {
+    ///         user.is_admin
+    ///     }
+    /// }
+    ///
+    /// Fobwatch::new().access(SchedulePolicy::manage, |user: &User| user.name.clone());
+    /// ```
+    ///
+    /// Until this or [`access_when`](Self::access_when) is called, the pages open in the `local` environment only.
+    /// Whoever may open them can run every command that is allowed.
+    #[must_use]
+    pub fn access<U, M>(
+        mut self,
+        ability: impl Ability<U, (), M> + 'static,
+        name: impl Fn(&U) -> String + Send + Sync + 'static,
+    ) -> Self
+    where
+        U: Authenticatable,
+        M: 'static,
+    {
+        self.access = Some(access::by_policy(ability, name));
+        self
+    }
+
+    /// Opens the pages without a login of the application, for example behind a proxy that knows the person.
+    ///
+    /// The function returns the person's name, or `None` to refuse the request.
+    ///
+    /// ```
+    /// use fobwatch::Fobwatch;
+    ///
+    /// Fobwatch::new().access_when(|request| request.header("x-forwarded-user").map(str::to_owned));
+    /// ```
+    ///
+    /// A header like this one is only worth something if the proxy removes it from what a visitor sends.
+    #[must_use]
+    pub fn access_when(mut self, name: impl Fn(&Request) -> Option<String> + Send + Sync + 'static) -> Self {
+        self.access = Some(access::when(name));
+        self
+    }
+
+    /// Adds middleware to the pages, such as one that confirms the password. It runs before the check of who may open
+    /// them, and doesn't replace it.
+    #[must_use]
+    pub fn middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.middleware.push(middleware.into_group());
+        self
+    }
+
     /// Starts commands with this program instead of the one that runs now.
     ///
     /// A test that runs due tasks needs this, because the program that runs a test is the test itself.
@@ -94,6 +168,11 @@ impl ServiceProvider for Fobwatch {
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
         app.views().namespace("fobwatch", laravel::embed!("resources/views"));
+        pages::register(
+            app,
+            self.middleware.clone(),
+            self.access.clone().unwrap_or_else(access::only_locally),
+        );
         cli::add(app.commands());
         app.schedule().call(scheduler::tick).name("fobwatch").every_minute();
     }

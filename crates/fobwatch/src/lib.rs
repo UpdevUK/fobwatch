@@ -12,6 +12,8 @@ pub mod events;
 pub mod models;
 mod moment;
 pub mod notifications;
+mod outlook;
+mod pages;
 mod provider;
 mod runner;
 mod scheduler;
@@ -23,6 +25,7 @@ mod words;
 
 pub use changed_by::ChangedBy;
 pub use commands::Arguments;
+use commands::Catalogue;
 pub use provider::Fobwatch;
 pub use settings::FobwatchConfig;
 pub use tasks::{OneOff, TaskSettings};

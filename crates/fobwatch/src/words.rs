@@ -3,6 +3,8 @@
 use laravel::lang;
 
 use crate::models::{Run, RunStatus};
+use crate::moment;
+use crate::outlook::Next;
 
 /// How a run of a task ended, as a sentence without its full stop: "Nightly report failed".
 pub(crate) fn headline(task: &str, status: RunStatus) -> String {
@@ -16,6 +18,32 @@ pub(crate) fn headline(task: &str, status: RunStatus) -> String {
         RunStatus::CouldNotStart => lang::get!(":task couldn't start", task = task),
         RunStatus::Skipped => lang::get!(":task was skipped", task = task),
         RunStatus::Lost => lang::get!(":task was lost", task = task),
+    }
+}
+
+/// How far a run is, or how it went, in a word or two.
+pub(crate) fn status(status: RunStatus) -> String {
+    match status {
+        RunStatus::Waiting => lang::get!("Waiting"),
+        RunStatus::Running => lang::get!("Running"),
+        RunStatus::Succeeded => lang::get!("Succeeded"),
+        RunStatus::Failed => lang::get!("Failed"),
+        RunStatus::TimedOut => lang::get!("Took too long"),
+        RunStatus::Stopped => lang::get!("Stopped"),
+        RunStatus::CouldNotStart => lang::get!("Couldn't start"),
+        RunStatus::Skipped => lang::get!("Skipped"),
+        RunStatus::Lost => lang::get!("Lost"),
+    }
+}
+
+/// When a task runs next, on the clocks of its time zone.
+pub(crate) fn next(next: &Next, timezone: &str) -> String {
+    match next {
+        Next::At(run) => moment::of_run(run, timezone),
+        Next::Off => lang::get!("Not while it is off"),
+        Next::Paused => lang::get!("When the tasks are resumed"),
+        Next::Never => lang::get!("Not in the next four years"),
+        Next::Unknown => lang::get!("Unknown"),
     }
 }
 

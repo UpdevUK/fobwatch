@@ -1,0 +1,23 @@
+<form class="stack" method="post" action="{{ route("fobwatch::pages::pause::store") }}">
+    {{ csrf_field() }}
+    <p>{{ __("No task starts by itself while the tasks are paused. Commands that are running go on, and you can still run a task yourself. Runs that are missed aren't made up for.") }}</p>
+    <fieldset{% if problem %} aria-describedby="pause-problem"{% endif %}>
+        <legend>{{ __("For how long?") }}</legend>
+        {% for value, label in [
+            ("15", __("15 minutes")),
+            ("60", __("1 hour")),
+            ("240", __("4 hours")),
+            ("1440", __("24 hours")),
+            ("open", __("Until somebody resumes them")),
+        ] %}
+        <label class="choice"><input type="radio" name="how" value="{{ value }}"{% if how == value %} checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+        <div class="choice">
+            <label class="choice"><input type="radio" name="how" value="until"{% if how == "until" %} checked{% endif %}> {{ __("Until this time") }}</label>
+            <input type="datetime-local" name="until" value="{{ until }}" aria-label="{{ __("Date and time, on the clocks of :zone", zone=layout.timezone) }}"{% if problem %} aria-invalid="true"{% endif %} data-chooses="until">
+            <span class="help">{{ layout.timezone }}</span>
+        </div>
+    </fieldset>
+    {% if problem %}<p class="problem" id="pause-problem">{{ problem }}</p>{% endif %}
+    <p><button class="main">{{ __("Pause all tasks") }}</button></p>
+</form>

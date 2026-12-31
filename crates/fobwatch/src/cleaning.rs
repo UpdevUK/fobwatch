@@ -13,7 +13,7 @@ const PROOF_HOURS: i64 = 1;
 
 /// How many skipped runs a task keeps. They have a limit of their own, or a long run would push out all real results
 /// while others are skipped because of it.
-const KEEP_SKIPPED: i64 = 20;
+pub(crate) const KEEP_SKIPPED: i64 = 20;
 
 /// How many runs are deleted at once, and how often in a row. The rest follows next time, because the scheduler has other
 /// things to do.
