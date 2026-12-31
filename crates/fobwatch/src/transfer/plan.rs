@@ -130,6 +130,19 @@ impl Plan {
         Ok(Self(steps))
     }
 
+    /// The plan as it is now, and whether it still does what this one says. Somebody can think about a plan for a while,
+    /// and only what they have seen should be saved.
+    pub(crate) async fn renewed(
+        &self,
+        file: &[Result<FileTask, Unreadable>],
+        choices: &Choices,
+    ) -> laravel::Result<(Self, bool)> {
+        let plan = Self::new(file, choices).await?;
+        let same = plan.fingerprint() == self.fingerprint();
+
+        Ok((plan, same))
+    }
+
     /// Changes when the import would do something else than before.
     pub(crate) fn fingerprint(&self) -> String {
         let mut hasher = DefaultHasher::new();
@@ -322,7 +335,9 @@ fn arguments(
 
     let mut arguments = task.arguments.clone();
     let mut missing = Vec::new();
-    for name in &task.left_out.arguments {
+    // Somebody who edits the file can add a value and forget that its name is still in the list.
+    let left_out = task.left_out.arguments.iter();
+    for name in left_out.filter(|name| task.arguments.get(name).is_none()) {
         let field = fields.iter().find(|field| field.name == *name);
         let list = field.is_some_and(|field| field.kind == FieldKind::List);
         let typed: Vec<String> = match typed.and_then(|typed| typed.get(name)) {
@@ -372,7 +387,15 @@ fn changes(from: Option<&TaskSettings>, to: &TaskSettings, catalogue: &Catalogue
             .collect();
     };
 
-    let mut changes: Vec<Change> = words::settings(from, catalogue)
+    let mut before = words::settings(from, catalogue);
+    let mut after = after;
+    if from.notify_on != to.notify_on && !(from.has_address() && to.has_address()) {
+        // The line about the messages doesn't say when they are sent if nobody gets them.
+        let what = laravel::lang::get!("Send a message");
+        before.push((what.clone(), words::when_told(from.notify_on)));
+        after.push((what, words::when_told(to.notify_on)));
+    }
+    let mut changes: Vec<Change> = before
         .into_iter()
         .zip(after)
         .filter(|((_, from), (_, to))| from != to)
@@ -382,8 +405,7 @@ fn changes(from: Option<&TaskSettings>, to: &TaskSettings, catalogue: &Catalogue
             to,
         })
         .collect();
-    if changes.is_empty() {
-        // Only something that nobody may read is different.
+    if hides(from, to, catalogue) {
         changes.push(Change {
             what: laravel::lang::get!("Hidden values"),
             from: Some(laravel::lang::get!("as saved")),
@@ -392,4 +414,12 @@ fn changes(from: Option<&TaskSettings>, to: &TaskSettings, catalogue: &Catalogue
     }
 
     changes
+}
+
+/// Whether something is different that nobody may read, so that no other line tells.
+fn hides(from: &TaskSettings, to: &TaskSettings, catalogue: &Catalogue) -> bool {
+    let line = |settings: &TaskSettings| catalogue.command_line(&settings.command, &settings.arguments);
+    let slack = from.slack_webhook != to.slack_webhook && from.slack_webhook.is_some() && to.slack_webhook.is_some();
+
+    slack || (from.arguments != to.arguments && line(from) == line(to))
 }

@@ -39,6 +39,11 @@ pub struct TaskSettings {
 }
 
 impl TaskSettings {
+    /// Whether anybody gets the results.
+    pub(crate) fn has_address(&self) -> bool {
+        self.email.is_some() || self.phone.is_some() || self.slack_webhook.is_some()
+    }
+
     /// An enabled task without arguments, in the time zone of the settings. Its runs are stopped after 60 minutes, and
     /// the last 100 are kept.
     ///

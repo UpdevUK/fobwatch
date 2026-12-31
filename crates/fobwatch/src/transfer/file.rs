@@ -12,6 +12,12 @@ use crate::{Arguments, Timing};
 /// Goes up when older versions would misread the file.
 const FORMAT: u32 = 1;
 
+/// The part of the file that every version has.
+#[derive(Deserialize)]
+struct Version {
+    fobwatch: u32,
+}
+
 #[derive(Serialize, Deserialize)]
 struct File<T> {
     /// The version of the format. It also says whose file this is.
@@ -131,13 +137,16 @@ fn apart(catalogue: &Catalogue, command: &str, arguments: &Arguments) -> (Argume
 
 /// Reads a file. If one task is broken, the others can still be used.
 pub(crate) fn read(text: &str) -> Result<Vec<Result<FileTask, Unreadable>>, String> {
-    let file: File<Value> = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| lang::get!("This isn't a file that Fobwatch exported."))?;
-    if file.fobwatch > FORMAT {
+    let text = text.trim_start_matches('\u{feff}');
+    let foreign = |_| lang::get!("This isn't a file that Fobwatch exported.");
+    let version: Version = serde_json::from_str(text).map_err(foreign)?;
+    // The rest can look different by then.
+    if version.fobwatch > FORMAT {
         return Err(lang::get!(
             "This file was exported by a newer version of Fobwatch. Update Fobwatch here first."
         ));
     }
+    let file: File<Value> = serde_json::from_str(text).map_err(foreign)?;
     if file.tasks.is_empty() {
         return Err(lang::get!("There are no tasks in this file."));
     }

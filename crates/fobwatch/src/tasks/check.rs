@@ -126,6 +126,7 @@ fn limit(field: &str, value: Option<u32>, most: u32, problems: &mut InvalidInput
 }
 
 fn timing(settings: &mut TaskSettings, problems: &mut InvalidInput) {
+    settings.timing.tidy();
     // The server's list of zones spells them in its own way. Saving that spelling keeps comparisons simple.
     match timing::find_zone(&settings.timezone) {
         Ok(zone) => {

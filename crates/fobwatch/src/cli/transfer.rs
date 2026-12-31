@@ -61,7 +61,39 @@ impl Import {
             enable: self.enable,
             ..Choices::default()
         };
-        let plan = Plan::new(&file, &choices).await?;
+        let mut plan = Plan::new(&file, &choices).await?;
+        let ready = loop {
+            let Some(ready) = self.ask(&plan, console).await? else {
+                return Ok(());
+            };
+            let (renewed, same) = plan.renewed(&file, &choices).await?;
+            plan = renewed;
+            if same {
+                break ready;
+            }
+            console.new_line();
+            console.warn("Somebody has changed tasks in the meantime. The import would now do this:");
+        };
+
+        match plan.carry_out(&ready, &operator()).await? {
+            Ok(done) => console.success(format!("{} created, {} changed.", tasks(done.created), done.updated)),
+            Err((place, problems)) => {
+                let messages: Vec<&str> = problems.iter().map(|problem| problem.message.as_str()).collect();
+                return Err(laravel::Error::msg(format!(
+                    "Nothing was imported, because the application refused “{}”: {}",
+                    plan.0[place].name,
+                    messages.join(" ")
+                )));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+impl Import {
+    /// Shows a plan, and returns the places of the tasks to import. None if there is nothing to do or nobody wants it.
+    async fn ask(&self, plan: &Plan, console: &mut Console) -> laravel::Result<Option<Vec<usize>>> {
         for step in &plan.0 {
             describe(step, console);
         }
@@ -82,34 +114,21 @@ impl Import {
         }
         if ready.is_empty() {
             console.info("There is nothing to import.");
-            return Ok(());
+            return Ok(None);
         }
         if self.dry_run {
             console.info(format!("{} would be imported.", tasks(ready.len())));
-            return Ok(());
+            return Ok(None);
         }
-        if !console
+        let wanted = console
             .confirm(format!("Import {}?", tasks(ready.len())))
             .default(true)
-            .await?
-        {
+            .await?;
+        if !wanted {
             console.info("Nothing is imported.");
-            return Ok(());
         }
 
-        match plan.carry_out(&ready, &operator()).await? {
-            Ok(done) => console.success(format!("{} created, {} changed.", tasks(done.created), done.updated)),
-            Err((place, problems)) => {
-                let messages: Vec<&str> = problems.iter().map(|problem| problem.message.as_str()).collect();
-                return Err(laravel::Error::msg(format!(
-                    "Nothing was imported, because the application refused “{}”: {}",
-                    plan.0[place].name,
-                    messages.join(" ")
-                )));
-            }
-        }
-
-        Ok(())
+        Ok(wanted.then_some(ready))
     }
 }
 

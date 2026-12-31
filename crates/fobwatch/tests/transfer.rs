@@ -5,7 +5,7 @@ mod support;
 
 use fobwatch::events::{TaskCreated, TaskSaving, TaskUpdated};
 use fobwatch::models::{NotifyOn, Task};
-use fobwatch::timing::ClockTime;
+use fobwatch::timing::{ClockTime, Weekday};
 use fobwatch::{Arguments, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::console::{Console, clap};
@@ -21,6 +21,7 @@ support::on_each_database! {
     imports_into_an_empty_database
     changes_nothing_the_second_time
     keeps_what_belongs_to_this_environment
+    names_what_would_change
     shows_a_file_before_it_saves
     starts_over_if_the_tasks_change_meanwhile
     imports_from_the_command_line
@@ -257,6 +258,47 @@ async fn keeps_what_belongs_to_this_environment(app: Application) -> laravel::Re
     Ok(())
 }
 
+async fn names_what_would_change(app: Application) -> laravel::Result<()> {
+    let settings = TaskSettings {
+        timing: Timing::at([ClockTime::new(8, 0).unwrap()]).on([Weekday::Friday, Weekday::Monday]),
+        email: None,
+        phone: None,
+        slack_webhook: None,
+        ..report()
+    };
+    tasks::create(settings, "Grace").await?;
+    let file = exported(&app).await;
+    // The same days in another order are the same schedule.
+    assert_eq!(
+        file["tasks"][0]["timing"]["rule"]["days"]["week"],
+        json!(["monday", "friday"])
+    );
+    let mut other = file.clone();
+    other["tasks"][0]["timing"]["rule"]["days"]["week"] = json!(["friday", "monday", "friday"]);
+    upload(&app, &other)
+        .await
+        .assert_view_has("same", json!(["Weekly report"]));
+
+    // Nobody gets messages, but the setting is there.
+    other["tasks"][0]["notify_on"] = json!("failure");
+    upload(&app, &other).await.assert_view_has(
+        "lines.0.changes",
+        json!([{"what": "Send a message", "from": "When a run fails, and when it works again", "to": "When a run fails"}]),
+    );
+
+    // Somebody has added the secret to the file, and left its name in the list.
+    let mut other = file.clone();
+    other["tasks"][0]["arguments"]["api_token"] = json!(["an0ther"]);
+    let page = upload(&app, &other).await;
+    page.assert_view_has("lines.0.changes.0.what", "Hidden values")
+        .assert_dont_see("t0ps3cret");
+    confirm(&app, &page, &[("take[0]", "on")]).await.assert_redirect();
+    let task = Task::query().sole().await?;
+    assert_eq!(task.arguments()?.get("api_token"), Some(&["an0ther".to_owned()][..]));
+
+    Ok(())
+}
+
 async fn shows_a_file_before_it_saves(app: Application) -> laravel::Result<()> {
     tasks::create(report(), "Grace").await?;
     tasks::create(clear(), "Grace").await?;
@@ -474,6 +516,10 @@ async fn refuses_other_files() -> laravel::Result<()> {
             ),
             (
                 r#"{"fobwatch":2,"tasks":[{}]}"#,
+                "This file was exported by a newer version of Fobwatch.",
+            ),
+            (
+                r#"{"fobwatch":3,"version":"3.0","tasks":{"daily":[]}}"#,
                 "This file was exported by a newer version of Fobwatch.",
             ),
             (r#"{"fobwatch":1,"tasks":[]}"#, "There are no tasks in this file."),

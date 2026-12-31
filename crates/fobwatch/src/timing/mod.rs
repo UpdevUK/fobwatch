@@ -208,6 +208,28 @@ impl Timing {
         Plan::new(self, find_zone(zone)?)
     }
 
+    /// Puts the lists in order. The same times in another order aren't another timing.
+    pub(crate) fn tidy(&mut self) {
+        fn sort<T: Ord>(list: &mut Vec<T>) {
+            list.sort_unstable();
+            list.dedup();
+        }
+
+        if let Rule::Parts { every, days, months } = &mut self.rule {
+            match every {
+                Every::HourAt(minutes) => sort(minutes),
+                Every::DayAt(times) => sort(times),
+                Every::Minutes(_) => {}
+            }
+            match days {
+                Days::Week(days) => sort(days),
+                Days::Month(month) => sort(&mut month.days),
+                Days::All => {}
+            }
+            sort(months);
+        }
+    }
+
     fn parts(every: Every) -> Self {
         Self {
             rule: Rule::Parts {
