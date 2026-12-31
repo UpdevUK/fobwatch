@@ -133,6 +133,34 @@ impl Export {
     }
 }
 
+/// Convert the files
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:convert")]
+pub struct Convert {
+    /// The kinds of keys to look for
+    #[arg(long, value_enum)]
+    key_types: Vec<Format>,
+    /// Look for tokens, or only for some kinds
+    #[arg(long, value_enum, num_args = 0..)]
+    token_types: Option<Vec<Format>>,
+    /// Pack the files, or only some kinds
+    #[arg(long, value_enum, num_args = 0..)]
+    pack: Option<Vec<Format>>,
+    /// What stands between the columns
+    #[arg(long, value_parser = [",", "\t", ""], default_value = ",")]
+    separator: String,
+    /// What else can stand there
+    #[arg(long, value_parser = [",", "\t", ""])]
+    others: Vec<String>,
+}
+
+#[laravel::console::command]
+impl Convert {
+    async fn handle(self) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn add(commands: &mut Commands) {
     commands
         .add::<Report>()
@@ -141,5 +169,6 @@ pub fn add(commands: &mut Commands) {
         .add::<Exit>()
         .add::<Long>()
         .add::<Backup>()
-        .add::<Export>();
+        .add::<Export>()
+        .add::<Convert>();
 }

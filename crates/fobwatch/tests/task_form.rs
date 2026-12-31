@@ -23,7 +23,11 @@ support::on_each_database! {
     never_shows_a_secret
     keeps_replaces_and_removes_a_secret
     keeps_a_secret_that_an_option_can_do_without
+    replaces_choices_that_are_secret
+    keeps_choices_that_an_option_can_do_without
+    keeps_choices_of_white_space
     keeps_a_text_that_is_empty
+    offers_an_empty_text_again_after_a_mistake
     keeps_values_that_it_does_not_offer
     offers_a_saved_value_again_after_a_mistake
     keeps_the_order_of_ticked_choices
@@ -364,6 +368,104 @@ async fn keeps_a_secret_that_an_option_can_do_without(app: Application) -> larav
     assert_eq!(token().await?, Some(Vec::new()));
     app.post(&address).form(backup_form(&[])).await.assert_redirect();
     assert_eq!(token().await?, None);
+
+    Ok(())
+}
+
+/// Saves a task for `demo:convert`, sends its form, and returns what is saved then.
+async fn convert(
+    app: &Application,
+    saved: Arguments,
+    sent: &[(&'static str, &'static str)],
+) -> laravel::Result<Arguments> {
+    let settings = TaskSettings {
+        arguments: saved,
+        ..TaskSettings::new("Convert", "demo:convert", Timing::at([time("08:30")]))
+    };
+    let id = tasks::create(settings, "test").await?.id;
+    let mut fields = with(&[("command", "demo:convert")]);
+    fields.extend(sent);
+    app.post(format!("/fobwatch/tasks/{id}/edit"))
+        .form(fields)
+        .await
+        .assert_redirect();
+
+    Task::find_or_fail(id).await?.arguments()
+}
+
+async fn replaces_choices_that_are_secret(app: Application) -> laravel::Result<()> {
+    let csv = Arguments::new().with("key_types", "csv");
+    let ticked = ("arguments[values][key_types][]", "excel");
+    let remove = ("arguments[remove][key_types]", "on");
+    for (sent, left) in [
+        (&[][..], csv.clone()),
+        (&[ticked], Arguments::new().with("key_types", "excel")),
+        (&[ticked, remove], Arguments::new().with("key_types", "excel")),
+        (&[remove], Arguments::new()),
+    ] {
+        assert_eq!(convert(&app, csv.clone(), sent).await?, left, "{sent:?}");
+    }
+
+    Ok(())
+}
+
+async fn keeps_choices_that_an_option_can_do_without(app: Application) -> laravel::Result<()> {
+    app.get(format!("{NEW}?command=demo:convert"))
+        .await
+        .assert_see_html(r#"name="arguments[given][token_types]"> Use this option"#)
+        .assert_see_html(r#"name="arguments[given][pack]"> Use this option"#);
+    let given = ("arguments[given][pack]", "on");
+    let secret = ("arguments[given][token_types]", "on");
+    let pack = Arguments::new().flag("pack");
+    let tokens = Arguments::new().with("token_types", "csv");
+    assert_eq!(convert(&app, pack.clone(), &[given]).await?, pack);
+    assert_eq!(convert(&app, pack, &[]).await?, Arguments::new());
+    assert_eq!(convert(&app, tokens.clone(), &[secret]).await?, tokens);
+
+    Ok(())
+}
+
+async fn keeps_choices_of_white_space(app: Application) -> laravel::Result<()> {
+    // The framework would cut a tab off.
+    app.get(format!("{NEW}?command=demo:convert"))
+        .await
+        .assert_view_has("fields.3.choices.0.sent", ",")
+        .assert_view_has("fields.3.choices.1.sent", r#""\t""#)
+        .assert_view_has("fields.3.choices.2.sent", r#""""#)
+        // The label shows it too.
+        .assert_see_html(r#"<option value="&quot;\t&quot;">&quot;\t&quot;</option>"#);
+    for (sent, value) in [(",", ","), (r#""\t""#, "\t"), (r#""""#, "")] {
+        let one = ("arguments[values][separator]", sent);
+        let several = ("arguments[values][others][]", sent);
+        let left = Arguments::new().with("separator", value).with("others", value);
+        assert_eq!(convert(&app, left.clone(), &[one, several]).await?, left, "{value:?}");
+        assert_eq!(
+            convert(&app, Arguments::new(), &[one, several]).await?,
+            left,
+            "{value:?}"
+        );
+    }
+
+    Ok(())
+}
+
+async fn offers_an_empty_text_again_after_a_mistake(app: Application) -> laravel::Result<()> {
+    let empty = Arguments::new().with("note", "");
+    let (id, address) = backup(empty.clone()).await?;
+    app.get(&address).await.assert_view_has("fields.2.empty", true);
+    let mut fields = backup_form(&[("description", "")]);
+    fields.retain(|(name, _)| *name != "arguments[values][note]");
+    fields.push(("arguments[values][note]", "new"));
+    app.post(&address)
+        .form(fields)
+        .await
+        .assert_unprocessable()
+        .assert_view_has("fields.2.empty", false);
+    app.post(&address)
+        .form(backup_form(&[("arguments[empty][note]", "on")]))
+        .await
+        .assert_redirect();
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, empty);
 
     Ok(())
 }

@@ -59,7 +59,7 @@ impl ArgumentsForm {
             // An option with a tick is only given with the tick.
             let left_out = field.value_optional && typed.is_none();
             let values = match saved.get(name) {
-                Some(saved) if !left_out && self.keeps(&field, saved) => Some(saved.to_vec()),
+                Some(saved) if !left_out && self.keeps(&field, typed.as_deref(), saved) => Some(saved.to_vec()),
                 Some(saved) if !field.secret && !field.choices.is_empty() => {
                     typed.map(|ticked| in_saved_order(saved, ticked))
                 }
@@ -74,12 +74,12 @@ impl ArgumentsForm {
     }
 
     /// Whether the field was sent back as the page showed it, so that the saved values stay.
-    fn keeps(&self, field: &Field, saved: &[String]) -> bool {
+    fn keeps(&self, field: &Field, typed: Option<&[String]>, saved: &[String]) -> bool {
         let name = &field.name;
-        let sent = self.values.get(name).and_then(text).unwrap_or_default();
         if field.secret {
-            return as_sent(&sent).is_empty() && !self.remove.contains_key(name);
+            return typed.is_none_or(<[String]>::is_empty) && !self.remove.contains_key(name);
         }
+        let sent = self.values.get(name).and_then(text).unwrap_or_default();
         // Another tick says whether a text is empty.
         if !is_text(field) || is_empty_text(field.kind, saved) || (sent.is_empty() && self.empty.contains_key(name)) {
             return false;
@@ -102,7 +102,12 @@ impl ArgumentsForm {
             },
             None => Vec::new(),
         };
-        let typed: Vec<String> = typed.into_iter().filter(|value| !value.is_empty()).collect();
+        let is_choice = field.kind == FieldKind::Choice || !field.choices.is_empty();
+        let typed: Vec<String> = typed
+            .into_iter()
+            .filter(|value| !value.is_empty())
+            .map(|value| if is_choice { Choice::value_of(value) } else { value })
+            .collect();
         if field.kind == FieldKind::Tick {
             return (!typed.is_empty()).then(Vec::new);
         }
@@ -145,7 +150,7 @@ pub(crate) fn show(
             (with_its_values(field, saved), saved)
         })
         .map(|(field, saved)| Shown {
-            empty: offers_empty(&field).then(|| is_empty_text(field.kind, &field.values)),
+            empty: offers_empty(&field, saved).then(|| is_empty_text(field.kind, &field.values)),
             exact: (is_text(&field) && loses_its_ends(field.kind, saved))
                 .then(|| typed.is_none_or(|typed| typed.exact.contains_key(&field.name))),
             remove: typed.is_some_and(|typed| typed.remove.contains_key(&field.name)),
@@ -171,10 +176,7 @@ fn with_its_values(mut field: Field, saved: &[String]) -> Field {
     if !field.secret && (field.kind == FieldKind::Choice || !field.choices.is_empty()) {
         for value in saved.iter().chain(&field.values) {
             if field.choices.iter().all(|choice| choice.value != *value) {
-                field.choices.push(Choice {
-                    value: value.clone(),
-                    label: value.clone(),
-                });
+                field.choices.push(Choice::new(value.clone(), value.clone()));
             }
         }
     }
@@ -183,8 +185,8 @@ fn with_its_values(mut field: Field, saved: &[String]) -> Field {
 }
 
 /// Whether an empty text could mean something else than leaving the field blank.
-fn offers_empty(field: &Field) -> bool {
-    let is_empty = is_empty_text(field.kind, &field.values);
+fn offers_empty(field: &Field, saved: &[String]) -> bool {
+    let is_empty = is_empty_text(field.kind, &field.values) || is_empty_text(field.kind, saved);
 
     field.kind == FieldKind::Text && !field.secret && (field.default.is_some() || is_empty)
 }
