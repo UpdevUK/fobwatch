@@ -980,6 +980,7 @@ dependencies = [
  "cronexpr",
  "gethostname",
  "laravel-rust",
+ "rustix",
  "serde",
  "serde_json",
  "thiserror",

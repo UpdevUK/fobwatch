@@ -18,7 +18,7 @@ use self::tail::Tail;
 use crate::commands::{Arguments, Catalogue};
 use crate::events::{RunFinished, RunStarted, tell};
 use crate::models::{Run, RunStatus};
-use crate::{FobwatchConfig, cleaning, notifications, sealed};
+use crate::{FobwatchConfig, cleaning, notifications, panics, sealed};
 
 /// How often the output of a running command is saved. More often at first, because somebody may be waiting for it.
 const SAVE_EVERY: Duration = Duration::from_secs(5);
@@ -71,6 +71,7 @@ impl Order {
 }
 
 /// Gives orders to a running command.
+#[derive(Clone)]
 pub(crate) struct Orders(watch::Sender<Order>);
 
 impl Orders {
@@ -90,38 +91,45 @@ impl Orders {
             changes
         });
     }
+
+    /// Whether the command still listens.
+    pub(crate) fn are_heard(&self) -> bool {
+        !self.0.is_closed()
+    }
 }
 
 /// Runs the command of a run that this process has claimed.
 ///
 /// Never fails: whatever goes wrong is the result of the run. `patient` is false in tests.
 pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, patient: bool) {
-    tell(RunStarted::new(&run).dispatch().await);
-
     let output_kb = laravel::config().section::<FobwatchConfig>().output_kb as usize;
     let tail = Arc::new(Mutex::new(Tail::new(output_kb * 1024)));
-    let began = Instant::now();
-    let ending = match prepare(&run) {
-        Err(ending) => ending,
+    let mut began = Instant::now();
+    let (ending, duration) = match prepare(&run) {
+        Err(ending) => (ending, began.elapsed()),
         Ok(child) => {
+            tell(panics::catch(RunStarted::new(&run).dispatch()).await);
+            began = Instant::now();
             let over = Notify::new();
-            let (ending, ()) = tokio::join!(
+            let (ended, ()) = tokio::join!(
                 async {
                     // In a task of its own, so that a panic is a result as well.
                     let ended = laravel::task::spawn(child.run(Arc::clone(&tail), orders)).await;
+                    let duration = began.elapsed();
                     over.notify_one();
-                    ended.unwrap_or_else(|error| Ending {
+                    let ending = ended.unwrap_or_else(|error| Ending {
                         status: RunStatus::Failed,
                         reason: Some(format!("The scheduler lost the command: {error}.")),
                         exit_code: None,
-                    })
+                    });
+
+                    (ending, duration)
                 },
                 save_output_until(&over, run.id, &tail),
             );
-            ending
+            ended
         }
     };
-    let duration = began.elapsed();
     let [keep_trying, try_again_after] = if patient {
         [KEEP_TRYING, TRY_AGAIN_AFTER]
     } else {
@@ -153,7 +161,7 @@ pub(crate) async fn finished(run: &Run) {
 }
 
 async fn follow_up(run: &Run, corrected: bool) {
-    tell(RunFinished::new(run).dispatch().await);
+    tell(panics::catch(RunFinished::new(run).dispatch()).await);
     notifications::send(run, corrected).await;
     if let Err(error) = cleaning::after(run).await {
         laravel::report(error);

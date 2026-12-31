@@ -172,6 +172,29 @@ async fn a_command_that_ignores_the_order_is_killed() {
 }
 
 #[tokio::test]
+async fn nothing_that_a_stopped_command_started_goes_on() {
+    let began = Instant::now();
+    let (result, output) = run_child(child(&["demo:parent"]), Order::Stop).await;
+    assert_eq!(result.status, RunStatus::Stopped);
+    // It had the same time to end by itself as the command.
+    assert!(began.elapsed() >= Duration::from_secs(1));
+
+    let started = output.lines().next().unwrap_or_default();
+    assert!(started.parse::<u32>().is_ok(), "{output}");
+    for _ in 0..50 {
+        let alive = std::process::Command::new("kill")
+            .args(["-0", started])
+            .output()
+            .unwrap();
+        if !alive.status.success() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the program {started} is still there");
+}
+
+#[tokio::test]
 async fn a_scheduler_that_ends_lets_its_commands_finish() {
     let (result, _) = run_child(child(&["demo:say", "hello"]), Order::Finish).await;
     assert_eq!(result.status, RunStatus::Succeeded);
@@ -289,10 +312,12 @@ async fn records_why_a_command_could_not_start() {
     let app = application(script());
     app.command("migrate").await.assert_successful();
     app.scope(async || {
+        let events = event::fake();
         let none = Arguments::new();
         let reason = async |id| {
             let (run, output) = run_to_its_end(id).await;
             assert_eq!((run.status, run.exit_code), (RunStatus::CouldNotStart, None));
+            assert_eq!((run.started_at, run.duration_ms), (None, None));
             assert!(output.is_none());
             run.reason.unwrap()
         };
@@ -312,6 +337,28 @@ async fn records_why_a_command_could_not_start() {
             .await
             .unwrap();
         assert!(reason(id).await.contains("a different application key"));
+        events.assert_not_dispatched::<RunStarted>();
+        events.assert_dispatched_times::<RunFinished>(4);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_result_counts_even_if_the_output_cannot_be_saved() {
+    let app = application(script());
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        db::query!(
+            "CREATE TRIGGER full BEFORE INSERT ON fobwatch_run_output
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+        )
+        .statement()
+        .await
+        .unwrap();
+        let words = Arguments::new().with("words", "hello");
+        let (run, output) = run_to_its_end(add("demo:say", &words, None).await).await;
+        assert_eq!((run.status, run.exit_code), (RunStatus::Succeeded, Some(0)));
+        assert!(output.is_none());
     })
     .await;
 }

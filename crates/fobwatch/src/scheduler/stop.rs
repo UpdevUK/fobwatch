@@ -1,79 +1,79 @@
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::watch;
 
-use crate::runner::Order;
-
-/// How long a process takes to end when nothing is left to do.
-const A_MOMENT: Duration = Duration::from_secs(1);
+use crate::runner::{Order, Orders};
 
 /// What the system tells this process.
+///
+/// The framework hears the same signals. It starts no more tasks then, and waits for those that run. So the process ends
+/// when the last of them has, whether it belongs to Fobwatch or to the application.
 pub(super) struct Signals {
     orders: watch::Receiver<Order>,
-    /// Whether somebody still acts on a signal.
-    listening: watch::Sender<bool>,
+    runs: Runs,
     /// Keeps the channel open if no task listens.
     _silent: watch::Sender<Order>,
 }
 
-/// Starts to listen for the signals that end a process.
-///
-/// Without this, `SIGTERM` would end the process at once, and take its commands with it. Only a real `schedule:run` may
-/// do it, because it changes how the whole process reacts.
+/// The commands that have to hear of a signal.
+type Runs = Arc<Mutex<Vec<Orders>>>;
+
+/// Starts to listen for the signals that end a process. Only a real `schedule:run` may do it, because it changes how the
+/// whole process reacts.
 pub(super) fn listen(real: bool) -> Signals {
     let (sender, orders) = watch::channel(Order::Run);
-    let (listening, still_listening) = watch::channel(true);
-    if real {
-        tokio::spawn(pass_on(sender.clone(), still_listening));
+    let runs = Runs::default();
+    // Listens from this moment on, and not when the new task has its first turn.
+    if let Some(signals) = real.then(Listener::new).flatten() {
+        tokio::spawn(pass_on(signals, sender.clone(), Arc::clone(&runs)));
     }
 
     Signals {
         orders,
-        listening,
+        runs,
         _silent: sender,
     }
 }
 
 impl Signals {
-    /// What this process was told last.
+    /// What this process was told.
     pub(super) fn order(&self) -> Order {
         *self.orders.borrow()
     }
 
     /// Waits for the next signal.
-    pub(super) async fn next(&mut self) -> Order {
+    pub(super) async fn next(&mut self) {
         if self.orders.changed().await.is_err() {
             std::future::pending::<()>().await;
         }
-
-        *self.orders.borrow_and_update()
     }
 
-    /// From now on, a signal ends the process at once, as it does without Fobwatch. Other tasks of the application may
-    /// still be running in it.
-    pub(super) fn nobody_listens_any_more(&self) {
-        self.listening.send_replace(false);
+    /// Lets a command hear of each signal at once, even while the scheduler waits for the database.
+    pub(super) fn reach(&self, run: &Orders) {
+        let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+        runs.retain(Orders::are_heard);
+        runs.push(run.clone());
+        drop(runs);
+        // One may have come before the command was on the list.
+        run.give(self.order());
     }
 }
 
-async fn pass_on(orders: watch::Sender<Order>, mut listening: watch::Receiver<bool>) {
-    let Some(mut signals) = Listener::new() else { return };
+async fn pass_on(mut signals: Listener, orders: watch::Sender<Order>, runs: Runs) {
     loop {
-        tokio::select! {
-            order = signals.next() => { orders.send_replace(order); }
-            _ = listening.wait_for(|listening| !listening) => break,
+        let order = signals.next().await;
+        orders.send_if_modified(|current| {
+            // An interrupt stays one, whatever comes after it.
+            let changes = *current != order && *current != Order::Interrupt;
+            if changes {
+                *current = order;
+            }
+            changes
+        });
+        for run in runs.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+            run.give(order);
         }
     }
-
-    let mut order = *orders.borrow();
-    if order == Order::Run {
-        order = signals.next().await;
-    } else {
-        // The signal came while there was work left. If nothing else runs in this process, it ends by itself now.
-        tokio::time::sleep(A_MOMENT).await;
-    }
-    // What a shell reports for a process that the signal has ended.
-    std::process::exit(if order == Order::Interrupt { 130 } else { 143 });
 }
 
 #[cfg(unix)]

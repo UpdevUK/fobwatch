@@ -33,6 +33,7 @@ mod moment;
 pub mod notifications;
 mod outlook;
 mod pages;
+mod panics;
 mod provider;
 mod runner;
 mod scheduler;

@@ -9,6 +9,7 @@ use std::time::Duration;
 use fobwatch::models::{Run, RunOutput, RunStatus};
 use fobwatch::{Arguments, OneOff, TaskSettings, Timing, tasks};
 use laravel::Application;
+use laravel::db;
 use laravel::testing::prelude::*;
 use tokio::process::{Child, Command};
 use tokio::time::Instant;
@@ -200,6 +201,39 @@ async fn it_starts_what_people_ask_for_within_the_minute() {
 }
 
 #[tokio::test]
+async fn it_does_not_wait_for_the_listeners_of_the_application() {
+    let place = Place::new("it_does_not_wait_for_the_listeners_of_the_application").await;
+    let ask = async || tasks::run_once(OneOff::new("demo:count"), "test").await.unwrap().id;
+    place
+        .app
+        .scope(async || {
+            // Nobody has started this one in time, so it gets skipped.
+            let id = ask().await;
+            db::query!("UPDATE fobwatch_runs SET created_at = '2026-01-01 00:00:00' WHERE id = {id}")
+                .update()
+                .await
+                .unwrap();
+        })
+        .await;
+    let second = laravel::time::Timestamp::now().as_second().rem_euclid(60);
+    if second > 45 {
+        tokio::time::sleep(Duration::from_secs(u64::try_from(60 - second).unwrap())).await;
+    }
+    let mut command = place.command("one", "1");
+    let process = command.env("LISTENER_SECONDS", "8").spawn().unwrap();
+    place.wait_for(RunStatus::Skipped).await;
+
+    let began = Instant::now();
+    place.app.scope(async || assert!(ask().await > 1)).await;
+    place.wait_for(RunStatus::Succeeded).await;
+    assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+    // It ends when the listener has.
+    send("-TERM", &process);
+    assert_eq!(ends_within(10, process).await, Some(0));
+    assert!(began.elapsed() > Duration::from_secs(5));
+}
+
+#[tokio::test]
 async fn told_to_stop_it_lets_its_commands_finish() {
     let place = Place::new("told_to_stop_it_lets_its_commands_finish").await;
     place.task("demo:count", Arguments::new().with("to", 20)).await;
@@ -226,24 +260,72 @@ async fn interrupted_it_stops_its_commands() {
 }
 
 #[tokio::test]
-async fn it_leaves_signals_alone_once_its_work_is_done() {
-    let place = Place::new("it_leaves_signals_alone_once_its_work_is_done").await;
-    place.task("demo:count", Arguments::new().with("to", 1)).await;
-    // A task of the application goes on after Fobwatch has finished.
-    let process = place.command("one", "0").env("CALLBACK_SECONDS", "40").spawn().unwrap();
-    place.wait_for(RunStatus::Succeeded).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    send("-TERM", &process);
-    assert_eq!(ends_within(2, process).await, Some(143));
+async fn told_to_stop_it_lets_the_tasks_of_the_application_finish() {
+    // The signal comes after the last command has ended, or while it still runs.
+    for (test, numbers, status) in [
+        ("a_signal_after_the_commands", 1, RunStatus::Succeeded),
+        ("a_signal_during_a_command", 15, RunStatus::Running),
+    ] {
+        let place = Place::new(test).await;
+        place.task("demo:count", Arguments::new().with("to", numbers)).await;
+        let began = Instant::now();
+        let process = place.command("one", "0").env("CALLBACK_SECONDS", "4").spawn().unwrap();
+        place.wait_for(status).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        send("-TERM", &process);
 
-    // The same if the signal comes while a command is still running.
-    let place = Place::new("it_leaves_signals_alone_afterwards").await;
-    place.task("demo:count", Arguments::new().with("to", 10)).await;
-    let process = place.command("one", "0").env("CALLBACK_SECONDS", "40").spawn().unwrap();
+        assert_eq!(ends_within(8, process).await, Some(0));
+        assert!(
+            began.elapsed() >= Duration::from_secs(4),
+            "it ended before the task did"
+        );
+        assert_eq!(place.runs().await[0].status, RunStatus::Succeeded);
+    }
+}
+
+#[tokio::test]
+async fn an_interrupt_stays_one() {
+    let place = Place::new("an_interrupt_stays_one").await;
+    place.task("demo:count", Arguments::new().with("to", 1000)).await;
+    let process = place.schedule_run("one", "1");
     place.wait_for(RunStatus::Running).await;
+    send("-INT", &process);
     send("-TERM", &process);
-    assert_eq!(ends_within(6, process).await, Some(143));
-    assert_eq!(place.runs().await[0].status, RunStatus::Succeeded);
+    ends_within(15, process).await;
+
+    assert_eq!(place.runs().await[0].status, RunStatus::Stopped);
+}
+
+#[tokio::test]
+async fn it_tries_again_if_the_database_was_locked() {
+    let place = Place::new("it_tries_again_if_the_database_was_locked").await;
+    place.task("demo:count", Arguments::new().with("to", 1)).await;
+    let second = laravel::time::Timestamp::now().as_second().rem_euclid(60);
+    if second > 35 {
+        tokio::time::sleep(Duration::from_secs(u64::try_from(60 - second).unwrap())).await;
+    }
+    let mut process = None;
+    place
+        .app
+        .scope(async || {
+            db::transaction(async |_| {
+                // A write takes the lock. The process waits five seconds for it, and gives up.
+                db::query!("UPDATE fobwatch_tasks SET description = 'Locked'")
+                    .update()
+                    .await?;
+                process = Some(place.schedule_run("one", "0"));
+                tokio::time::sleep(Duration::from_secs(8)).await;
+
+                Ok(())
+            })
+            .await
+            .unwrap();
+        })
+        .await;
+
+    assert_eq!(ends_within(20, process.unwrap()).await, Some(0));
+    let runs = place.runs().await;
+    assert_eq!((runs.len(), runs[0].status), (1, RunStatus::Succeeded));
 }
 
 #[tokio::test]

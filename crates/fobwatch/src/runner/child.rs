@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use laravel::process::Process;
 use laravel::stream::StreamExt;
@@ -13,6 +13,10 @@ use crate::models::RunStatus;
 
 /// How long a command has to end by itself after it was asked to.
 const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+
+/// How often to see whether the programs of a stopped command are gone.
+#[cfg(unix)]
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// Gives both kinds of output one pipe, because the order between two pipes gets lost. The words of the command arrive as
 /// parameters, so the shell never interprets them. `exec` puts the command in the place of the shell.
@@ -82,9 +86,17 @@ impl Child {
             () = time_is_up => Some(RunStatus::TimedOut),
             () = stop_order(&mut orders) => Some(RunStatus::Stopped),
         };
+        // The framework puts each chunk into this stream until it is gone. A command that ignores the order and goes on
+        // printing would fill the memory.
+        drop(chunks);
         let result = match stopped {
             None => child.wait().await,
-            Some(_) => child.stop(GRACE).await,
+            Some(_) => {
+                let (group, asked) = (child.id(), Instant::now());
+                let result = child.stop(GRACE).await;
+                end_the_rest(group, GRACE.saturating_sub(asked.elapsed())).await;
+                result
+            }
         };
 
         let exit_code = match result {
@@ -146,6 +158,29 @@ impl Child {
         line
     }
 }
+
+/// Ends what a stopped command has left behind. The command itself may have obeyed while a program that it started goes on
+/// or needs more time. All of them are in one process group, which has the number of the command.
+#[cfg(unix)]
+async fn end_the_rest(group: Option<u32>, grace: Duration) {
+    use rustix::process::{Pid, Signal, kill_process_group, test_kill_process_group};
+
+    let Some(group) = group.and_then(|id| i32::try_from(id).ok()).and_then(Pid::from_raw) else {
+        return;
+    };
+    let ends = Instant::now() + grace;
+    while test_kill_process_group(group).is_ok() {
+        if Instant::now() >= ends {
+            // It fails if the last one has ended by itself in between.
+            let _ = kill_process_group(group, Signal::KILL);
+            return;
+        }
+        tokio::time::sleep(LOOK_AGAIN).await;
+    }
+}
+
+#[cfg(not(unix))]
+async fn end_the_rest(_: Option<u32>, _: Duration) {}
 
 /// Waits for an order that ends the run.
 async fn stop_order(orders: &mut watch::Receiver<Order>) {

@@ -4,8 +4,11 @@
 use std::time::Duration;
 
 use fobwatch::Fobwatch;
+use fobwatch::events::RunFinished;
+use fobwatch::models::RunStatus;
 use laravel::Application;
 use laravel::console::{Console, clap};
+use laravel::event::Event;
 use laravel::foundation::ApplicationBuilder;
 
 /// The application, ready to run or to be tested.
@@ -26,6 +29,19 @@ pub fn configure() -> ApplicationBuilder {
                 schedule
                     .call(move || tokio::time::sleep(Duration::from_secs(seconds)))
                     .name("callback");
+            }
+        })
+        .with_events(|events, _| {
+            // A listener that takes its time when a run was skipped.
+            if let Some(seconds) = std::env::var("LISTENER_SECONDS")
+                .ok()
+                .and_then(|value| value.parse().ok())
+            {
+                events.listen(move |event: Event<RunFinished>| async move {
+                    if event.status == RunStatus::Skipped {
+                        tokio::time::sleep(Duration::from_secs(seconds)).await;
+                    }
+                });
             }
         })
 }

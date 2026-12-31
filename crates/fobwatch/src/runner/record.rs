@@ -4,7 +4,7 @@ use laravel::db;
 
 use super::child::Ending;
 use crate::models::Run;
-use crate::models::RunStatus::{Lost, Running, Skipped, Waiting};
+use crate::models::RunStatus::{CouldNotStart, Lost, Running, Skipped, Waiting};
 
 /// The process that runs commands.
 #[derive(Debug, Clone)]
@@ -97,7 +97,7 @@ pub(super) async fn save_output(run_id: i64, output: &str, truncated: bool) -> l
 /// Saves the result, and returns the run with it. None if the run is gone or belongs to somebody else.
 ///
 /// A run that others took for lost gets its result as well: this process knows better. The arguments are dropped, because
-/// nobody needs them any more and they may hold secrets.
+/// nobody needs them any more and they may hold secrets. A command that couldn't start has no start and no duration.
 pub(super) async fn finish(
     run: &Run,
     claim: &Claim,
@@ -106,24 +106,32 @@ pub(super) async fn finish(
     output: &str,
     truncated: bool,
 ) -> laravel::Result<Option<Finished>> {
-    if !output.is_empty() {
-        save_output(run.id, output, truncated).await?;
-    }
+    let save = async || {
+        if output.is_empty() {
+            return Ok(());
+        }
+        save_output(run.id, output, truncated).await
+    };
+    // The result has to get through even if the output doesn't, for example because the disk is almost full. Until then,
+    // the task may not be able to run again.
+    let saved = save().await;
 
     let (id, claim) = (run.id, &claim.0);
     let (running, lost) = (Running, Lost);
     let now = laravel::now().timestamp();
-    let duration = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
     let Ending {
         status,
         reason,
         exit_code,
     } = ending;
+    let never_started = *status == CouldNotStart;
+    let duration = i64::try_from(duration.as_millis()).ok().filter(|_| !never_started);
     let mut corrected = false;
     for from in [running, lost] {
         let changed = db::query!(
             "UPDATE fobwatch_runs
              SET status = {status}, reason = {reason}, exit_code = {exit_code}, duration_ms = {duration},
+                 started_at = CASE WHEN {never_started} THEN NULL ELSE started_at END,
                  finished_at = {now}, updated_at = {now}, active_key = NULL, arguments = NULL
              WHERE id = {id} AND claim = {claim} AND status = {from}"
         )
@@ -133,6 +141,12 @@ pub(super) async fn finish(
             corrected = from == lost;
             break;
         }
+    }
+    // The database took the result, so it may take the output now.
+    if saved.is_err()
+        && let Err(error) = save().await
+    {
+        laravel::report(error);
     }
 
     // Also after a repeated write, which changes nothing.
