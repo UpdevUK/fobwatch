@@ -93,6 +93,7 @@ impl ServiceProvider for Fobwatch {
 
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
+        app.views().namespace("fobwatch", laravel::embed!("resources/views"));
         cli::add(app.commands());
         app.schedule().call(scheduler::tick).name("fobwatch").every_minute();
     }

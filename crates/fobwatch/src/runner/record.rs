@@ -28,6 +28,14 @@ pub(crate) enum Claimed {
     Overlaps,
 }
 
+/// A run with its result.
+#[derive(Debug)]
+pub(super) struct Finished {
+    pub(super) run: Run,
+    /// Whether others took it for lost before.
+    pub(super) corrected: bool,
+}
+
 /// Tries to turn a waiting run into one that this process runs.
 ///
 /// `active_key` is set for a task that doesn't allow two runs at a time. The database refuses the same key twice.
@@ -97,7 +105,7 @@ pub(super) async fn finish(
     duration: Duration,
     output: &str,
     truncated: bool,
-) -> laravel::Result<Option<Run>> {
+) -> laravel::Result<Option<Finished>> {
     if !output.is_empty() {
         save_output(run.id, output, truncated).await?;
     }
@@ -111,19 +119,27 @@ pub(super) async fn finish(
         reason,
         exit_code,
     } = ending;
-    db::query!(
-        "UPDATE fobwatch_runs
-         SET status = {status}, reason = {reason}, exit_code = {exit_code}, duration_ms = {duration}, finished_at = {now},
-             updated_at = {now}, active_key = NULL, arguments = NULL
-         WHERE id = {id} AND claim = {claim} AND status IN ({running}, {lost})"
-    )
-    .update()
-    .await?;
+    let mut corrected = false;
+    for from in [running, lost] {
+        let changed = db::query!(
+            "UPDATE fobwatch_runs
+             SET status = {status}, reason = {reason}, exit_code = {exit_code}, duration_ms = {duration},
+                 finished_at = {now}, updated_at = {now}, active_key = NULL, arguments = NULL
+             WHERE id = {id} AND claim = {claim} AND status = {from}"
+        )
+        .update()
+        .await?;
+        if changed > 0 {
+            corrected = from == lost;
+            break;
+        }
+    }
 
     // Also after a repeated write, which changes nothing.
     Ok(Run::find(id)
         .await?
-        .filter(|run| run.claim.as_ref() == Some(claim) && !run.status.is_active()))
+        .filter(|run| run.claim.as_ref() == Some(claim) && !run.status.is_active())
+        .map(|run| Finished { run, corrected }))
 }
 
 /// Shows that this process still looks after a run. Also after one that others took for lost, so that nobody is told so
