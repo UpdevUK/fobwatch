@@ -59,6 +59,8 @@ The **Description** is the name that everybody will see, so "Send the weekly sal
 
 A blank field leaves the option out, so the command uses its default. If the option is a text with a default, you can pass an empty text by ticking **Use an empty value** below the field.
 
+Spaces and tabs at the start and end of what you type are cut off, and so are blank lines in a list. If a task from [your code](code.md) or an [import](import-export.md) has a value that needs them, such as a tab as a separator, the form adds a tick below the field: **Keep the saved value, with the spaces at its start and end**. It is ticked to begin with. Typing something else replaces the value as usual.
+
 Arguments with a word such as `token` or `password` in their name are secrets. They are stored encrypted, and the pages never show them again once they are saved. [Access](access.md#secrets) has the full list of words.
 
 ## Set the schedule

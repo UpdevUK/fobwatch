@@ -6,7 +6,7 @@ A task can send its results by email, text message and Slack. Enter the addresse
 - **When a run fails**
 - **When a run fails, and when it works again**, which also sends one message for the first run that succeeds after a failure
 
-A run also counts as failed if it took too long, couldn't start or was lost, but not if somebody stopped it. Skipped runs and one-off runs send nothing.
+A run also counts as failed if it took too long, couldn't start or was lost, but not if somebody stopped it. Skipped runs and one-off runs send nothing. After a lost run, the next success counts as a recovery, even if that run was stopped in the end.
 
 If a task runs on every server, its messages name the server, as in "Clear old files on web-2 failed". Each server's failures and recoveries are counted separately.
 
