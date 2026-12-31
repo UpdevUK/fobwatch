@@ -87,11 +87,16 @@ fn paused(pause: &Pause, timezone: &str) -> String {
     format!("{since} {until}")
 }
 
+/// Whether a scheduler that looked last at this time has stopped.
+pub(super) fn is_silent(seen: Timestamp) -> bool {
+    laravel::now().timestamp() - seen > SILENT_AFTER
+}
+
 async fn silent(timezone: &str) -> laravel::Result<Option<String>> {
     let seen: Option<Timestamp> = Server::query().max(Server::last_seen_at).await?;
     let text = match seen {
         None => lang::get!("The scheduler has never run, so no task starts. A developer has to start it."),
-        Some(seen) if laravel::now().timestamp() - seen > SILENT_AFTER => lang::get!(
+        Some(seen) if is_silent(seen) => lang::get!(
             "The scheduler isn't running, so no task starts. It ran last on :time. A developer has to start it again.",
             time = moment::show(seen, timezone)
         ),

@@ -1,0 +1,63 @@
+{% extends "fobwatch::layout" %}
+{% block title %}{{ __("Upcoming runs") }}{% endblock %}
+{% block content %}
+<div class="head">
+    <h1>{{ __("Upcoming runs") }}</h1>
+</div>
+<form class="filter" method="get" action="{{ route("fobwatch::pages::upcoming::index") }}" data-search="results">
+    <label>
+        <span>{{ __("From") }}</span>
+        <input type="date" name="start" value="{{ start }}" min="{{ today }}">
+    </label>
+    <label>
+        <span>{{ __("Show") }}</span>
+        <select name="days">
+            <option value="1">{{ __("One day") }}</option>
+            <option value="3"{% if days == 3 %} selected{% endif %}>{{ __("Three days") }}</option>
+        </select>
+    </label>
+    <button>{{ __("Show") }}</button>
+</form>
+<p class="unseen" role="status" data-announce></p>
+<div id="results">
+{% block results %}
+{% macro what(task) %}{% if task.id %}<a class="title" href="{{ route("fobwatch::pages::task::show", task.id) }}">{{ task.name }}</a>{% else %}<span class="title">{{ task.name }}</span> <span class="tag">{{ __("In code") }}</span>{% endif %}{% endmacro %}
+{% set page = route("fobwatch::pages::upcoming::index") %}
+<nav class="pages before" aria-label="{{ __("Days") }}">
+    {% if earlier %}<a class="button" href="{{ page }}?start={{ earlier }}&amp;days={{ days }}" rel="prev">{{ __("Previous") }}</a>
+    <a class="button" href="{{ page }}?days={{ days }}">{{ __("Today") }}</a>{% endif %}
+    {% if later %}<a class="button" href="{{ page }}?start={{ later }}&amp;days={{ days }}" rel="next">{{ __("Next") }}</a>{% endif %}
+</nav>
+{% if held %}
+<p class="notice">{{ __("The tasks here are left out until somebody resumes them. Tasks in the code go on.") if not unread else __("The tasks here are left out until somebody resumes them.") }}</p>
+{% endif %}
+{% if unread %}
+<p class="notice warn">{{ __("The tasks that the application schedules in code are missing here, because they couldn't be read. The log says why.") }}</p>
+{% endif %}
+<div class="days{% if days == 3 %} three{% endif %}" data-found>
+    {% for day in list %}
+    <section class="day" aria-label="{{ day.title }}">
+        <h2>{{ day.title }}</h2>
+        {% if day.often %}
+        <ul class="often">
+            {% for task in day.often %}
+            <li>{{ what(task.what) }} <span class="help">{{ task.runs }}</span></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% for hour in day.hours %}
+        <ul class="hour" aria-label="{{ hour.label }}">
+            {% for run in hour.runs %}
+            <li><time>{{ run.time }}</time> <div>{{ what(run.what) }}{% if run.note %} <span class="help">{{ run.note }}</span>{% endif %}</div></li>
+            {% endfor %}
+        </ul>
+        {% endfor %}
+        {% if not day.often and not day.hours %}
+        <p class="help">{{ __("Nothing runs on this day.") if day.title != list[0].title or start != today else __("Nothing runs any more today.") }}</p>
+        {% endif %}
+    </section>
+    {% endfor %}
+</div>
+{% endblock %}
+</div>
+{% endblock %}

@@ -1,0 +1,66 @@
+{% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import state %}
+{% block title %}{{ __("Scheduler") }}{% endblock %}
+{% block content %}
+<div class="head">
+    <div>
+        <h1>{{ __("Scheduler") }}</h1>
+        <p>{{ __("It looks every minute for tasks that are due and starts them.") }}</p>
+    </div>
+</div>
+<h2 class="over">{{ __("Servers") }}</h2>
+{% if servers %}
+<table class="list">
+    <thead><tr>
+        <th scope="col">{{ __("Server") }}</th>
+        <th scope="col">{{ __("Scheduler") }}</th>
+        <th scope="col">{{ __("Last look") }}</th>
+        <th scope="col">{{ __("Commands running now") }}</th>
+    </tr></thead>
+    <tbody>
+        {% for server in servers %}
+        <tr>
+            <th scope="row"><span class="title">{{ server.name }}</span></th>
+            <td data-label="{{ __("Scheduler") }}">{{ state("failed", __("Not running")) if server.silent else state("succeeded", __("Running")) }}</td>
+            <td data-label="{{ __("Last look") }}">{{ server.seen }}</td>
+            <td data-label="{{ __("Commands running now") }}">{{ server.running }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+<p class="help after">{{ __("A server disappears from here when its scheduler hasn't run for a day.") }}</p>
+{% else %}
+<div class="empty">
+    <h2>{{ __("No scheduler has run yet") }}</h2>
+    <p>{{ __("A developer sets the server up to run the command schedule:run every minute.") }}</p>
+</div>
+{% endif %}
+
+<h2 class="over">{{ __("Set up in code") }}</h2>
+{% if in_code is none %}
+<p class="notice warn">{{ __("These tasks couldn't be read. The log says why.") }}</p>
+{% elif in_code %}
+<p class="help over">{{ __("Developers write these tasks into the application. They can't be changed here, and pausing all tasks doesn't stop them.") }}</p>
+<table class="list">
+    <thead><tr>
+        <th scope="col">{{ __("Task") }}</th>
+        <th scope="col">{{ __("Schedule") }}</th>
+        <th scope="col">{{ __("Next run") }}</th>
+    </tr></thead>
+    <tbody>
+        {% for task in in_code %}
+        <tr>
+            <th scope="row"><span class="title">{{ task.name }}</span></th>
+            <td data-label="{{ __("Schedule") }}">
+                <span>{{ task.schedule }}</span>
+                {% for note in task.notes %}<span class="help">{{ note }}</span>{% endfor %}
+            </td>
+            <td data-label="{{ __("Next run") }}">{{ task.next }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="help">{{ __("The application schedules nothing in its code.") }}</p>
+{% endif %}
+{% endblock %}
