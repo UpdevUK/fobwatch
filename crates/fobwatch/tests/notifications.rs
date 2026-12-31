@@ -4,20 +4,25 @@
 
 mod support;
 
-use fobwatch::models::{NotifyOn, RunStatus};
+use fobwatch::models::{NotifyOn, Run, RunStatus};
 use fobwatch::notifications::RunReport;
 use fobwatch::{Arguments, OneOff, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::db;
 use laravel::notification::{self, NotificationFake, Slack};
+use laravel::sms;
 use laravel::testing::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, ToSpan};
 
 support::on_each_database! {
     sends_a_result_to_everybody
     tells_what_went_wrong
     sends_every_result_unless_told_otherwise
     sends_failures_and_the_first_success
+    tells_that_a_task_works_again_in_the_order_of_the_results
+    looks_at_each_server_on_its_own
+    sends_the_others_if_one_message_fails
+    keeps_short_messages_plain
     says_nothing_about_other_runs
     leaves_out_a_slack_address_that_cannot_be_read
     leaves_the_result_alone_if_a_message_fails
@@ -65,15 +70,18 @@ async fn sends_a_result_to_everybody(app: Application) -> laravel::Result<()> {
     let notifications = notification::fake();
     run(&app, task.id).await;
 
+    // One for each address.
     let sent = notifications.sent::<RunReport>();
-    assert_eq!(sent.len(), 1);
-    assert!(sent[0].queued());
-    assert_eq!(
-        (sent[0].notification().task_id, sent[0].notification().run.status),
-        (task.id, RunStatus::Succeeded)
-    );
+    assert_eq!(sent.len(), 3);
+    for one in &sent {
+        assert!(one.queued());
+        assert_eq!(
+            (one.notification().task_id, one.notification().run.status),
+            (task.id, RunStatus::Succeeded)
+        );
+    }
 
-    let mail = sent[0].mail().unwrap();
+    let mail = sent.iter().find_map(|sent| sent.mail()).unwrap();
     assert_eq!(mail.subject(), "Nightly report succeeded");
     let (html, text) = (mail.html().unwrap(), mail.text().unwrap());
     assert!(html.contains("&lt;b&gt;Ada") && !html.contains("<b>Ada"), "{html}");
@@ -88,7 +96,7 @@ async fn sends_a_result_to_everybody(app: Application) -> laravel::Result<()> {
     }
     assert!(!text.contains("(only the end)"));
 
-    let sms = sent[0].sms().unwrap();
+    let sms = sent.iter().find_map(|sent| sent.sms()).unwrap();
     assert_eq!(
         (sms.to().to_string(), sms.text()),
         ("+447700900123".into(), "Laravel: Nightly report succeeded.")
@@ -96,13 +104,10 @@ async fn sends_a_result_to_everybody(app: Application) -> laravel::Result<()> {
 
     let link = format!("http://localhost/fobwatch/runs/{}", sent[0].notification().run.id);
     assert!(html.contains(&link) && text.contains(&link), "{text}");
-    let slack = sent[0].message::<Slack>().unwrap();
+    let slack = sent.iter().find_map(|sent| sent.message::<Slack>()).unwrap();
     assert_eq!(slack.text(), "Nightly report succeeded");
     let slack = serde_json::to_string(slack)?;
-    assert!(
-        slack.contains("*Nightly report succeeded*") && slack.contains("demo:report"),
-        "{slack}"
-    );
+    assert!(slack.contains("`demo:report "), "{slack}");
     assert!(slack.contains(&link), "{slack}");
     assert!(!slack.contains("t0ps3cret") && !slack.contains("Report: "), "{slack}");
 
@@ -128,7 +133,7 @@ async fn tells_what_went_wrong(app: Application) -> laravel::Result<()> {
         "{text}"
     );
     assert_eq!(
-        sent[0].sms().unwrap().text(),
+        sent[1].sms().unwrap().text(),
         "Laravel: Nightly report failed. The command ended with exit code 3."
     );
 
@@ -184,6 +189,133 @@ async fn sends_failures_and_the_first_success(app: Application) -> laravel::Resu
     Ok(())
 }
 
+/// Adds a run that ended some minutes after the start, as one of several that overlapped.
+async fn ended(task_id: i64, status: &str, server: &str, minutes: i64) {
+    let start = "2026-07-09T08:00:00Z".parse::<Timestamp>().unwrap();
+    let ended = start + minutes.minutes();
+    db::query!(
+        "INSERT INTO fobwatch_runs
+             (task_id, kind, command, command_line, status, server, started_at, finished_at, created_at, updated_at)
+         VALUES ({task_id}, 'manual', 'demo:clear', 'demo:clear', {status}, {server}, {start}, {ended}, {start}, {start})"
+    )
+    .insert()
+    .await
+    .unwrap();
+}
+
+async fn tells_that_a_task_works_again_in_the_order_of_the_results(app: Application) -> laravel::Result<()> {
+    app.travel_to("2026-07-09T08:30:20Z".parse::<Timestamp>()?);
+    let settings = settings("demo:clear", Arguments::new(), NotifyOn::FailureAndRecovery);
+    let id = tasks::create(settings, "test").await?.id;
+    let notifications = notification::fake();
+    // The first one took longer than the second.
+    ended(id, "failed", "one", 20).await;
+    ended(id, "succeeded", "one", 10).await;
+    run(&app, id).await;
+    assert_eq!(subjects(&notifications), ["Nightly report works again"]);
+
+    // And now the first one worked in the end.
+    app.travel(1.hour());
+    ended(id, "succeeded", "one", 80).await;
+    ended(id, "failed", "one", 70).await;
+    run(&app, id).await;
+    assert_eq!(subjects(&notifications).len(), 1);
+
+    Ok(())
+}
+
+async fn looks_at_each_server_on_its_own(app: Application) -> laravel::Result<()> {
+    app.travel_to("2026-07-09T08:30:20Z".parse::<Timestamp>()?);
+    let settings = TaskSettings {
+        every_server: true,
+        ..settings("demo:clear", Arguments::new(), NotifyOn::FailureAndRecovery)
+    };
+    let id = tasks::create(settings, "test").await?.id;
+    let notifications = notification::fake();
+    run(&app, id).await;
+    let server = Run::query().sole().await?.server.unwrap();
+    // It fails on another server, which says nothing about this one.
+    ended(id, "failed", "elsewhere", 31).await;
+    app.travel(2.minutes());
+    run(&app, id).await;
+    notifications.assert_nothing_sent();
+
+    ended(id, "failed", &server, 33).await;
+    app.travel(2.minutes());
+    run(&app, id).await;
+    assert_eq!(
+        subjects(&notifications),
+        [format!("Nightly report on {server} works again")]
+    );
+
+    Ok(())
+}
+
+async fn sends_the_others_if_one_message_fails(app: Application) -> laravel::Result<()> {
+    let settings = TaskSettings {
+        phone: Some("+447700900123".into()),
+        ..settings("demo:clear", Arguments::new(), NotifyOn::EveryRun)
+    };
+    let id = tasks::create(settings, "test").await?.id;
+    // Something else than Fobwatch wrote this.
+    db::query!("UPDATE fobwatch_tasks SET email = 'nobody' WHERE id = {id}")
+        .update()
+        .await?;
+    let messages = sms::fake();
+    run(&app, id).await;
+    assert_eq!(messages.queued().len(), 1);
+
+    Ok(())
+}
+
+async fn keeps_short_messages_plain(app: Application) -> laravel::Result<()> {
+    let settings = TaskSettings {
+        description: "Nightly report ".repeat(16).trim_end().into(),
+        phone: Some("+447700900123".into()),
+        slack_webhook: Some("https://hooks.slack.com/services/T0/B0/x".into()),
+        ..settings(
+            "demo:report",
+            Arguments::new()
+                .with("recipient", "*a* `b` <!here>")
+                .with("api_token", "t"),
+            NotifyOn::EveryRun,
+        )
+    };
+    let id = tasks::create(settings, "test").await?.id;
+    db::query!("UPDATE fobwatch_tasks SET arguments = 'broken' WHERE id = {id}")
+        .update()
+        .await?;
+    let notifications = notification::fake();
+    // Its reason is long.
+    db::query!(
+        "INSERT INTO fobwatch_runs (task_id, kind, command, command_line, arguments, status, created_at, updated_at)
+         SELECT id, 'manual', 'demo:report', 'demo:report \"*a* `b` <!here>\"', 'broken', 'waiting', created_at, created_at
+         FROM fobwatch_tasks"
+    )
+    .insert()
+    .await?;
+    app.command("schedule:run").await.assert_successful();
+
+    let sent = notifications.sent::<RunReport>();
+    let sms = sent.iter().find_map(|sent| sent.sms()).unwrap().text().to_owned();
+    // With another character, each part of the message would hold less than half as much.
+    assert!(sms.is_ascii() && sms.ends_with("...") && sms.len() <= 300, "{sms}");
+    let slack = serde_json::to_string(sent.iter().find_map(|sent| sent.message::<Slack>()).unwrap())?;
+    assert!(
+        slack.contains("`demo:report \\\"*a* \u{2cb}b\u{2cb} &lt;!here&gt;\\\"`"),
+        "{slack}"
+    );
+    // The command never started.
+    let mail = sent.iter().find_map(|sent| sent.mail()).unwrap();
+    let text = mail.text().unwrap();
+    assert!(
+        !text.contains("Started") && !text.contains("Took") && !text.contains("It printed nothing"),
+        "{text}"
+    );
+
+    Ok(())
+}
+
 async fn says_nothing_about_other_runs(app: Application) -> laravel::Result<()> {
     let notifications = notification::fake();
     // Nobody to tell.
@@ -231,10 +363,7 @@ async fn leaves_the_result_alone_if_a_message_fails(app: Application) -> laravel
         .update()
         .await?;
     run(&app, id).await;
-    assert_eq!(
-        fobwatch::models::Run::query().sole().await?.status,
-        RunStatus::Succeeded
-    );
+    assert_eq!(Run::query().sole().await?.status, RunStatus::Succeeded);
 
     Ok(())
 }
