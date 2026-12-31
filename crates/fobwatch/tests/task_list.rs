@@ -266,7 +266,7 @@ async fn switches_a_task_off_and_on(app: Application) -> laravel::Result<()> {
         .from("/fobwatch?q=rep")
         .await
         .assert_redirect_back()
-        .assert_session_has("fobwatch_done", "Report is off. It no longer starts by itself.");
+        .assert_session_has("fobwatch_done", "“Report” is off. It no longer starts by itself.");
     let changed = Task::find_or_fail(task.id).await?;
     assert_eq!(
         (changed.enabled, changed.updated_by_name.as_deref()),
@@ -278,7 +278,7 @@ async fn switches_a_task_off_and_on(app: Application) -> laravel::Result<()> {
         .follow_redirects()
         .await
         .assert_ok()
-        .assert_see("Report is on.");
+        .assert_see("“Report” is on.");
     assert!(Task::find_or_fail(task.id).await?.enabled);
     app.post("/fobwatch/tasks/999/enable").await.assert_not_found();
 
@@ -297,7 +297,7 @@ async fn runs_a_task_now(app: Application) -> laravel::Result<()> {
         .from("/fobwatch")
         .follow_redirects()
         .await
-        .assert_see("Report starts in a moment.");
+        .assert_see("“Report” starts in a moment.");
     let run = Run::query().sole().await?;
     assert_eq!(
         (run.kind, run.requested_by_name.as_deref()),
