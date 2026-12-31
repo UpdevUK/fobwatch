@@ -18,3 +18,8 @@ missing_debug_implementations = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unwrap_used = "warn"
+
+# The tests of the timing look at millions of minutes. Without this, they take several minutes themselves.
+[profile.dev.package]
+cronexpr = { opt-level = 3 }
+jiff = { opt-level = 3 }

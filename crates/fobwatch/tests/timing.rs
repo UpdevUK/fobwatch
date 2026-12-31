@@ -263,7 +263,7 @@ fn runs_match_the_rules_around_every_clock_change() {
 }
 
 #[test]
-#[ignore = "takes minutes; run it before a release"]
+#[ignore = "takes about a minute; GitHub runs it with the tests of every database"]
 fn runs_match_the_rules_in_every_minute_of_two_years() {
     compare(|_, year| {
         let start = civil::date(year, 1, 1).at(0, 0, 0, 0);
