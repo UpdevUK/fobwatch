@@ -6,6 +6,8 @@
     reason = "each test binary uses a part of it"
 )]
 
+pub mod commands;
+
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use fobwatch::Fobwatch;
@@ -70,8 +72,9 @@ pub fn configure(connection: ConnectionConfig) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
-            providers.add(Fobwatch::new());
+            providers.add(Fobwatch::new().allow_commands(["demo:*"]));
         })
+        .with_commands(|commands, _| commands::add(commands))
         .with_config(move |config, _| {
             config.database.default = "app".into();
             config.database.add_connection("app", connection);
