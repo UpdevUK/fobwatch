@@ -116,7 +116,7 @@ async fn is_running(task: &Task, worker: &Worker) -> laravel::Result<bool> {
 
 async fn skip(run: &Run, reason: &str) -> laravel::Result<()> {
     if let Some(run) = record::skip(run.id, reason).await? {
-        runner::tell_finished(&run).await;
+        runner::finished(&run).await;
     }
 
     Ok(())

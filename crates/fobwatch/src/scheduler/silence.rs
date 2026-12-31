@@ -49,7 +49,7 @@ impl Watch {
 
         for (run_id, beats) in self.silent(&runs, Instant::now()) {
             if let Some(run) = record::lose(run_id, beats).await? {
-                runner::tell_finished(&run).await;
+                runner::finished(&run).await;
             }
         }
 

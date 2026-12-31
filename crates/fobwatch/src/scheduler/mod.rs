@@ -24,10 +24,10 @@ use tokio::time::Instant;
 use self::silence::Watch;
 use self::stop::Signals;
 pub(crate) use self::worker::minute_of_this_process;
-use crate::FobwatchConfig;
 use crate::models::RunStatus::{Lost, Running};
 use crate::runner::record::{self, Worker};
 use crate::runner::{Order, Orders};
+use crate::{FobwatchConfig, cleaning};
 
 /// How often a process shows that it still looks after its runs, and looks after those of others.
 const BEAT: Duration = Duration::from_secs(15);
@@ -113,6 +113,7 @@ async fn rounds(
     let mut may_start = true;
     let mut watch = Watch::default();
     let mut next_beat = Instant::now();
+    let mut cleaned = false;
 
     loop {
         let open = signals.order() == Order::Run && (may_start || (mode.look.is_some() && Instant::now() < ends));
@@ -132,6 +133,10 @@ async fn rounds(
         }
         if open {
             note(mode, start::waiting(worker, limit, active, mode.real).await)?;
+        }
+        if due_added && !cleaned {
+            cleaned = true;
+            note(mode, cleaning::one_off_runs().await)?;
         }
         if Instant::now() >= next_beat {
             next_beat = Instant::now() + BEAT;
