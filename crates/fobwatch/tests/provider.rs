@@ -52,6 +52,7 @@ async fn an_application_with_wrong_settings_does_not_start() {
         ("FOBWATCH_MAX_PARALLEL", "0"),
         ("FOBWATCH_PICKUP_SECONDS", "31"),
         ("FOBWATCH_OUTPUT_KB", "0"),
+        ("FOBWATCH_KEEP_ONE_OFF_DAYS", "36526"),
     ])
     .create();
     let result = app.command("list").await;
@@ -66,7 +67,18 @@ async fn an_application_with_wrong_settings_does_not_start() {
         "MAX_PARALLEL",
         "PICKUP_SECONDS",
         "OUTPUT_KB",
+        "KEEP_ONE_OFF_DAYS",
     ] {
         assert!(error.contains(&format!("`FOBWATCH_{name}`")), "{name}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_path_is_named_and_not_only_its_routes() {
+    for path in ["admin/schedule?tab=1", "a{b", ":a", "a//b", "../admin", "a/*b"] {
+        let result = with_env(&[("FOBWATCH_PATH", path)]).create().command("list").await;
+        result.assert_failed();
+        let error = format!("{}{}", result.output(), result.error_output());
+        assert!(error.contains("`FOBWATCH_PATH` must be a path"), "{path}: {error}");
     }
 }

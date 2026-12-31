@@ -29,12 +29,7 @@ const PROBLEM: &str = "fobwatch_problem";
 
 /// Adds the pages. The access check runs after the other middleware, and always.
 pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, access: MiddlewareGroup) {
-    let path = app
-        .config()
-        .section::<FobwatchConfig>()
-        .path
-        .trim_matches('/')
-        .to_owned();
+    let path = app.config().section::<FobwatchConfig>().valid_path().to_owned();
 
     app.routing().web(move |route| {
         let mut group = route.prefix(&path);
