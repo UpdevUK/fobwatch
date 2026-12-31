@@ -21,6 +21,7 @@ support::on_each_database! {
     sends_failures_and_the_first_success
     tells_that_a_task_works_again_in_the_order_of_the_results
     looks_at_each_server_on_its_own
+    tells_which_server_could_not_start_a_task
     sends_the_others_if_one_message_fails
     keeps_short_messages_plain
     says_nothing_about_other_runs
@@ -251,6 +252,34 @@ async fn looks_at_each_server_on_its_own(app: Application) -> laravel::Result<()
     assert_eq!(
         subjects(&notifications),
         [format!("Nightly report on {server} works again")]
+    );
+
+    Ok(())
+}
+
+async fn tells_which_server_could_not_start_a_task(app: Application) -> laravel::Result<()> {
+    app.travel_to("2026-07-09T08:30:20Z".parse::<Timestamp>()?);
+    let settings = TaskSettings {
+        every_server: true,
+        timing: Timing::every_minutes(1),
+        ..settings("demo:clear", Arguments::new(), NotifyOn::FailureAndRecovery)
+    };
+    let id = tasks::create(settings.clone(), "test").await?.id;
+    let notifications = notification::fake();
+    db::query!("UPDATE fobwatch_tasks SET timezone = 'Mars/Olympus' WHERE id = {id}")
+        .update()
+        .await?;
+    app.command("schedule:run").await.assert_successful();
+    let server = Run::query().sole().await?.server.unwrap();
+    tasks::update(id, settings, "test").await?;
+    app.travel(1.minute());
+    app.command("schedule:run").await.assert_successful();
+    assert_eq!(
+        subjects(&notifications),
+        [
+            format!("Nightly report on {server} couldn't start"),
+            format!("Nightly report on {server} works again")
+        ]
     );
 
     Ok(())

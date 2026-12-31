@@ -103,6 +103,8 @@ async fn add_run(
             due_at: minute,
             server_key: server_key(task, worker),
             status: status,
+            // Messages about such a task name the server.
+            server: over.filter(|_| task.every_server).map(|_| worker.server.clone()),
             reason: reason,
             finished_at: over,
         })
