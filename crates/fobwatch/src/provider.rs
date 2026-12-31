@@ -168,6 +168,7 @@ impl ServiceProvider for Fobwatch {
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
         app.views().namespace("fobwatch", laravel::embed!("resources/views"));
+        app.routing().assets("fobwatch", laravel::embed!("resources/public"));
         pages::register(
             app,
             self.middleware.clone(),

@@ -1,7 +1,6 @@
 //! The pages, on which people see and change the tasks.
 
 pub(crate) mod access;
-mod assets;
 mod layout;
 mod pause;
 mod tasks;
@@ -28,10 +27,6 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
         .trim_matches('/')
         .to_owned();
 
-    let files = format!("/{path}/assets/{{file}}");
-    app.routing().routes(move |route| {
-        route.get(&files, assets::show);
-    });
     app.routing().web(move |route| {
         let mut group = route.prefix(&path);
         for middleware in &middleware {

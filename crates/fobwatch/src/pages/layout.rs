@@ -5,7 +5,6 @@ use laravel::prelude::*;
 use laravel::time::{SignedDuration, Timestamp};
 use serde::Serialize;
 
-use super::assets;
 use crate::models::{Pause, Server};
 use crate::{FobwatchConfig, moment, tasks};
 
@@ -15,9 +14,6 @@ const SILENT_AFTER: SignedDuration = SignedDuration::from_mins(3);
 /// The data of the layout.
 #[derive(Debug, Serialize)]
 pub(super) struct Layout {
-    css: String,
-    js: String,
-    icon: String,
     language: String,
     theme: Theme,
     /// Which link of the navigation this page belongs to.
@@ -57,9 +53,6 @@ impl Layout {
         let paused = tasks::current_pause().await?.map(|pause| paused(&pause, &timezone));
 
         Ok(Self {
-            css: assets::url("fobwatch.css")?,
-            js: assets::url("fobwatch.js")?,
-            icon: assets::url("icon.svg")?,
             language: lang::locale().replace('_', "-"),
             theme: request
                 .cookie(Theme::COOKIE)

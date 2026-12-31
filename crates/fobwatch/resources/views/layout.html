@@ -7,16 +7,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>{% block title %}{% endblock %} · Fobwatch</title>
-    <link rel="icon" href="{{ layout.icon }}" type="image/svg+xml">
-    <link rel="stylesheet" href="{{ layout.css }}"{% if nonce %} nonce="{{ nonce }}"{% endif %}>
-    <script src="{{ layout.js }}" defer{% if nonce %} nonce="{{ nonce }}"{% endif %}></script>
+    <link rel="icon" href="{{ vendor_asset("fobwatch", "icon.svg") }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ vendor_asset("fobwatch", "fobwatch.css") }}"{% if nonce %} nonce="{{ nonce }}"{% endif %}>
+    <script src="{{ vendor_asset("fobwatch", "fobwatch.js") }}" defer{% if nonce %} nonce="{{ nonce }}"{% endif %}></script>
     {% block head %}{% endblock %}
 </head>
 <body>
     <a class="skip" href="#content">{{ __("Skip to the content") }}</a>
     <header class="top">
         <a class="name" href="{{ route("fobwatch::pages::tasks::index") }}">
-            <img src="{{ layout.icon }}" alt="" width="28" height="28">
+            <img src="{{ vendor_asset("fobwatch", "icon.svg") }}" alt="" width="28" height="28">
             Fobwatch
         </a>
         <nav aria-label="{{ __("Pages") }}">

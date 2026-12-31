@@ -86,8 +86,13 @@ async fn marks(request: Request, next: Next) -> Response {
 }
 
 fn builder(provider: Fobwatch) -> ApplicationBuilder {
+    builder_in(env!("CARGO_MANIFEST_DIR"), provider)
+}
+
+/// An application whose files are in this folder.
+fn builder_in(folder: &str, provider: Fobwatch) -> ApplicationBuilder {
     Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .for_testing(folder)
         .with_providers(move |providers| {
             providers.add(provider.allow_commands(["demo:*"]));
         })
@@ -239,7 +244,7 @@ async fn have_the_address_from_the_configuration() {
     let page = app.get("/admin/schedule").await;
     page.assert_ok()
         .assert_see_html("/admin/schedule/pause")
-        .assert_see_html("/admin/schedule/assets/fobwatch.css?v=");
+        .assert_see_html("/vendor/fobwatch/fobwatch.css?id=");
 }
 
 #[tokio::test]
@@ -247,23 +252,22 @@ async fn serve_their_style_without_a_session() {
     // They say nothing about the tasks, so nobody has to be let in.
     let app = builder(Fobwatch::new()).create();
     for (file, kind) in [
-        ("fobwatch.css", "text/css; charset=utf-8"),
-        ("fobwatch.js", "text/javascript; charset=utf-8"),
+        ("fobwatch.css", "text/css"),
+        ("fobwatch.js", "text/javascript"),
         ("icon.svg", "image/svg+xml"),
     ] {
-        let address = format!("/fobwatch/assets/{file}");
-        let response = app.get(&address).await;
-        response
+        app.get(format!("/vendor/fobwatch/{file}"))
+            .await
             .assert_ok()
-            .assert_header("content-type", kind)
-            .assert_header_contains("cache-control", "immutable")
+            .assert_header_contains("content-type", kind)
             .assert_header_missing("set-cookie");
-        let tag = response.header("etag").unwrap().to_owned();
-        let again = app.get(&address).header("if-none-match", &tag).await;
-        again.assert_status(304);
-        assert!(again.bytes().is_empty());
     }
-    for missing in ["other.css", "..%2Fviews%2Flayout.html", "%2e%2e"] {
-        app.get(format!("/fobwatch/assets/{missing}")).await.assert_not_found();
-    }
+}
+
+#[tokio::test]
+async fn can_be_replaced_by_the_application() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/replaced");
+    let provider = Fobwatch::new().access_when(|_| Some("Grace".into()));
+    let app = start(builder_in(folder, provider)).await;
+    app.get("/fobwatch").await.assert_ok().assert_see("Our own list of 1");
 }
