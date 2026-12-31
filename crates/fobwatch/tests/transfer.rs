@@ -143,7 +143,7 @@ async fn imports_into_an_empty_database(app: Application) -> laravel::Result<()>
             "lines.0.missing",
             json!([
                 {"argument": "api_token", "label": "Api token", "list": false, "required": false},
-                {"argument": null, "label": "Slack address", "list": false, "required": false},
+                {"argument": null, "label": "Slack webhook URL", "list": false, "required": false},
             ]),
         )
         .assert_see("Weekly report")
@@ -161,7 +161,7 @@ async fn imports_into_an_empty_database(app: Application) -> laravel::Result<()>
     )
     .await
     .assert_redirect_to("/fobwatch")
-    .assert_session_has("fobwatch_done", "The import is done. Created: 2. Changed: 0.");
+    .assert_session_has("fobwatch_done", "Import finished. Created: 2. Changed: 0.");
     events.assert_dispatched_times::<TaskCreated>(2);
 
     let task = Task::query().filter(Task::uuid.eq(before.uuid)).sole().await?;
@@ -244,7 +244,7 @@ async fn keeps_what_belongs_to_this_environment(app: Application) -> laravel::Re
         );
     confirm(&app, &page, &[("take[0]", "on"), ("enable", "1")])
         .await
-        .assert_session_has("fobwatch_done", "The import is done. Created: 0. Changed: 1.");
+        .assert_session_has("fobwatch_done", "Import finished. Created: 0. Changed: 1.");
 
     let settings = Task::find_or_fail(task.id).await?.settings()?;
     assert_eq!(settings.description, "Report for everybody");
@@ -295,7 +295,7 @@ async fn shows_a_file_before_it_saves(app: Application) -> laravel::Result<()> {
     confirm(&app, &page, &[("take[1]", "on"), ("take[2]", "on")])
         .await
         .assert_unprocessable()
-        .assert_see("Please correct what is marked below, or untick those tasks.")
+        .assert_see("Please correct the fields marked below, or untick those tasks.")
         .assert_view_has("lines.0.ticked", false)
         .assert_view_has("lines.1.ticked", true);
     let wrong = [
@@ -310,8 +310,8 @@ async fn shows_a_file_before_it_saves(app: Application) -> laravel::Result<()> {
         // It can be typed again. What was typed isn't sent back.
         .assert_view_has("lines.0.blocked", false)
         .assert_view_has("lines.0.missing.0.argument", "api_token")
-        .assert_view_has("lines.0.missing.1.label", "Slack address")
-        .assert_see("Type it again.")
+        .assert_view_has("lines.0.missing.1.label", "Slack webhook URL")
+        .assert_see("Enter it again.")
         .assert_dont_see("0ther")
         .assert_dont_see("example.com/")
         .assert_view_has("seen", page.view_data("seen").unwrap().clone());
@@ -338,7 +338,7 @@ async fn starts_over_if_the_tasks_change_meanwhile(app: Application) -> laravel:
     let again = confirm(&app, &page, &[("take[0]", "on")]).await;
     again
         .assert_unprocessable()
-        .assert_see("Somebody has changed the tasks here in the meantime.")
+        .assert_see("somebody has changed the tasks here in the meantime.")
         .assert_view_has("lines.0.changes.0.what", "Time limit");
     assert_eq!(Task::find_or_fail(task.id).await?.settings()?, settings);
     confirm(&app, &again, &[("take[0]", "on")])
@@ -393,7 +393,7 @@ async fn imports_from_the_command_line(app: Application) -> laravel::Result<()> 
         .await
         .assert_failed()
         .assert_output_contains("The application has no command called orders:sync.")
-        .assert_error_output_contains("Nothing is imported, because 1 task can't be saved.");
+        .assert_error_output_contains("Nothing was imported, because 1 task can't be saved.");
     assert_eq!(Task::query().count().await?, 0);
     app.command(&format!("fobwatch:import {path} --skip-problems --enable"))
         .expects_confirmation("Import 3 tasks?", true)
@@ -465,16 +465,16 @@ async fn refuses_other_files() -> laravel::Result<()> {
             .assert_unprocessable()
             .assert_see("Choose a file.");
         for (text, message) in [
-            ("", "This isn't a file with tasks that Fobwatch has exported."),
-            ("PNG", "This isn't a file with tasks that Fobwatch has exported."),
+            ("", "This isn't a file that Fobwatch exported."),
+            ("PNG", "This isn't a file that Fobwatch exported."),
             // What Totem exports.
             (
                 r#"[{"id":1,"description":"Task","command":"inspire"}]"#,
-                "This isn't a file with tasks that Fobwatch has exported.",
+                "This isn't a file that Fobwatch exported.",
             ),
             (
                 r#"{"fobwatch":2,"tasks":[{}]}"#,
-                "A newer version of Fobwatch has exported this file.",
+                "This file was exported by a newer version of Fobwatch.",
             ),
             (r#"{"fobwatch":1,"tasks":[]}"#, "There are no tasks in this file."),
         ] {
@@ -525,7 +525,7 @@ async fn takes_large_files_through_both_steps() -> laravel::Result<()> {
             // The page sends its form like this, too.
             .attach("nothing", Attachment::from_data("", "nothing"))
             .await
-            .assert_session_has("fobwatch_done", "The import is done. Created: 300. Changed: 0.");
+            .assert_session_has("fobwatch_done", "Import finished. Created: 300. Changed: 0.");
         assert_eq!(Task::query().count().await?, 300);
 
         let mut file = many(301);
@@ -649,7 +649,7 @@ async fn saves_all_tasks_or_none() -> laravel::Result<()> {
         let again = confirm(&app, &page, &all).await;
         again
             .assert_unprocessable()
-            .assert_see("The application refuses a task, which is marked below.")
+            .assert_see("The application refused the task marked below.")
             .assert_view_has("lines.1.problems.0.message", "Choose another name.")
             .assert_see("Choose another name.");
         assert_eq!(Task::query().count().await?, 0);
@@ -659,14 +659,14 @@ async fn saves_all_tasks_or_none() -> laravel::Result<()> {
             .await
             .assert_failed()
             .assert_error_output_contains(
-                "Nothing is imported, because the application refused “Second, forbidden”: Choose another name.",
+                "Nothing was imported, because the application refused “Second, forbidden”: Choose another name.",
             );
         assert_eq!(Task::query().count().await?, 0);
 
         // A listener that fails after the save doesn't undo it.
         confirm(&app, &again, &[("take[0]", "on"), ("take[2]", "on")])
             .await
-            .assert_session_has("fobwatch_done", "The import is done. Created: 2. Changed: 0.");
+            .assert_session_has("fobwatch_done", "Import finished. Created: 2. Changed: 0.");
         assert_eq!(Task::query().count().await?, 2);
 
         Ok(())

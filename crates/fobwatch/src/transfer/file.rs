@@ -74,7 +74,7 @@ pub(crate) async fn export() -> laravel::Result<Result<String, String>> {
     for task in Task::query().order_by(Task::id.asc()).get().await? {
         let Ok(settings) = task.settings() else {
             return Ok(Err(lang::get!(
-                "“:task” can't be exported, because a part of it can't be read. Edit the task to repair it.",
+                "“:task” can't be exported, because part of it can't be read. Edit the task to repair it.",
                 task = task.description
             )));
         };
@@ -132,10 +132,10 @@ fn apart(catalogue: &Catalogue, command: &str, arguments: &Arguments) -> (Argume
 /// Reads a file. If one task is broken, the others can still be used.
 pub(crate) fn read(text: &str) -> Result<Vec<Result<FileTask, Unreadable>>, String> {
     let file: File<Value> = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| lang::get!("This isn't a file with tasks that Fobwatch has exported."))?;
+        .map_err(|_| lang::get!("This isn't a file that Fobwatch exported."))?;
     if file.fobwatch > FORMAT {
         return Err(lang::get!(
-            "A newer version of Fobwatch has exported this file. Update Fobwatch here first."
+            "This file was exported by a newer version of Fobwatch. Update Fobwatch here first."
         ));
     }
     if file.tasks.is_empty() {

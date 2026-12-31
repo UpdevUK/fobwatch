@@ -215,7 +215,7 @@ impl Step {
         if task.left_out.slack_webhook && slack_webhook.is_none() {
             missing.push(Missing {
                 argument: None,
-                label: laravel::lang::get!("Slack address"),
+                label: laravel::lang::get!("Slack webhook URL"),
                 list: false,
                 required: false,
             });

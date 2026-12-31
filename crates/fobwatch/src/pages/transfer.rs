@@ -64,7 +64,7 @@ pub async fn store(request: Request) -> laravel::Result<Response> {
         return refuse(&request, lang::get!("Choose a file.")).await;
     };
     if upload.size() > MOST_BYTES {
-        let problem = lang::get!("The file is too large. A file with tasks has at most 1 MB.");
+        let problem = lang::get!("The file is too large. The limit is 1 MB.");
         return refuse(&request, problem).await;
     }
     let bytes = upload.bytes().await?;
@@ -120,7 +120,7 @@ async fn save(request: &Request, text: &str, form: &ImportForm) -> laravel::Resu
     };
     if form.seen.as_deref() != Some(&untouched.fingerprint()) {
         let problem = lang::get!(
-            "Nothing is imported yet. Somebody has changed the tasks here in the meantime. Please check the list again."
+            "Nothing has been imported, because somebody has changed the tasks here in the meantime. Please check the list again."
         );
         return again(&untouched, problem).await;
     }
@@ -134,13 +134,13 @@ async fn save(request: &Request, text: &str, form: &ImportForm) -> laravel::Resu
     if chosen.clone().next().is_none() {
         return again(
             &plan,
-            lang::get!("Nothing is imported yet. Tick the tasks that you want."),
+            lang::get!("Nothing has been imported. Tick the tasks that you want."),
         )
         .await;
     }
     if chosen.clone().any(|step| !step.is_ready()) {
         let problem =
-            lang::get!("Nothing is imported yet. Please correct what is marked below, or untick those tasks.");
+            lang::get!("Nothing has been imported. Please correct the fields marked below, or untick those tasks.");
         return again(&plan, problem).await;
     }
 
@@ -150,7 +150,7 @@ async fn save(request: &Request, text: &str, form: &ImportForm) -> laravel::Resu
             .with(
                 DONE,
                 lang::get!(
-                    "The import is done. Created: :created. Changed: :updated.",
+                    "Import finished. Created: :created. Changed: :updated.",
                     created = done.created,
                     updated = done.updated
                 ),
@@ -158,7 +158,7 @@ async fn save(request: &Request, text: &str, form: &ImportForm) -> laravel::Resu
             .into_response()),
         Err((place, problems)) => {
             plan.0[place].problems = problems;
-            let problem = lang::get!("Nothing is imported yet. The application refuses a task, which is marked below.");
+            let problem = lang::get!("Nothing has been imported. The application refused the task marked below.");
             again(&plan, problem).await
         }
     }

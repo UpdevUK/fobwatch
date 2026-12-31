@@ -38,7 +38,9 @@ impl List {
         let timezone = laravel::config().section::<FobwatchConfig>().timezone.clone();
         let in_code = in_code::tasks().await;
         if in_code.is_none() {
-            console.warn("The tasks in the code are missing, because `schedule:list` failed. The log says why.");
+            console.warn(
+                "The tasks scheduled in code are missing, because `schedule:list` failed. The log has the reason.",
+            );
         }
         for task in in_code.unwrap_or_default() {
             rows.push([

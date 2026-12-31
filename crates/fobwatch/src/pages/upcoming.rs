@@ -141,7 +141,7 @@ pub async fn index(Query(range): Query<Range>, request: Request) -> laravel::Res
     .with_header("vary", "X-Requested-With"))
 }
 
-/// The runs of a day on the clocks of a zone.
+/// The runs of a day in a time zone.
 fn day(date: Date, sources: &[Source], zone: &TimeZone) -> Option<Day> {
     let start = zone.to_timestamp(date.at(0, 0, 0, 0)).ok()?;
     let end = zone.to_timestamp(date.tomorrow().ok()?.at(0, 0, 0, 0)).ok()?;

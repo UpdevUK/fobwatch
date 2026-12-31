@@ -82,7 +82,7 @@ fn with(changes: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static
     fields
 }
 
-/// A task with a secret and a Slack address.
+/// A task with a secret and a Slack webhook URL.
 async fn saved() -> laravel::Result<Task> {
     let settings = TaskSettings {
         arguments: Arguments::new()
@@ -169,7 +169,7 @@ async fn creates_a_task(app: Application) -> laravel::Result<()> {
     let fields: Vec<_> = fields.into_iter().filter(|(name, _)| *name != "enabled").collect();
     app.post(NEW).form(fields).await.assert_session_has(
         "fobwatch_done",
-        "Saved. “Weekly report” is off, so it doesn't start by itself.",
+        "Saved. “Weekly report” is off, so it doesn't start on its schedule.",
     );
     let task = Task::query().filter(Task::enabled.eq(false)).sole().await?;
     assert_eq!(
@@ -196,7 +196,7 @@ async fn marks_each_mistake(app: Application) -> laravel::Result<()> {
     let page = app.post(NEW).form(fields).await;
     page.assert_unprocessable()
         .assert_view_is("fobwatch::tasks.edit")
-        .assert_see("Nothing is saved yet.")
+        .assert_see("Nothing has been saved.")
         // What somebody typed is still there, wrong or not.
         .assert_view_has("form.timing.times", "9 am")
         .assert_view_has("form.keep_runs", "all")
@@ -204,7 +204,7 @@ async fn marks_each_mistake(app: Application) -> laravel::Result<()> {
         .assert_view_has("fields.1.text", "many")
         .assert_see_html("Europe/Atlantis")
         // But not what nobody may read.
-        .assert_see("Type it again.")
+        .assert_see("Enter it again.")
         .assert_dont_see("t0ps3cret")
         .assert_dont_see("example.com/hidden");
     let problems = page.view_data("problems").unwrap();
@@ -387,7 +387,7 @@ async fn repairs_what_cannot_be_read(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_see("The saved arguments can't be read")
-        .assert_see("The saved Slack address can't be read")
+        .assert_see("The saved Slack webhook URL can't be read")
         .assert_see("The saved schedule can't be read")
         .assert_view_has("form.timing.times", "");
     app.post(&address)

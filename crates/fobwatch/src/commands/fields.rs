@@ -62,7 +62,7 @@ pub(super) fn listed(command: &clap::Command) -> impl Iterator<Item = &clap::Arg
 /// Why no form could hold the command's arguments, if that is so.
 pub(super) fn unsupported(command: &clap::Command) -> Option<String> {
     if command.get_subcommands().any(|inner| inner.get_name() != "help") {
-        return Some("it has commands of its own".to_owned());
+        return Some("it has subcommands".to_owned());
     }
 
     listed(command)

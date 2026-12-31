@@ -168,7 +168,7 @@ fn prepare(run: &Run) -> Result<Child, Ending> {
         Some(Err(error)) => {
             laravel::report(error);
             return Err(Ending::could_not_start(
-                "Its arguments can't be read, because they were saved with another key of the application. Enter them again.",
+                "Its arguments can't be read, because they were saved with a different application key. Enter them again.",
             ));
         }
     };
@@ -185,7 +185,7 @@ fn prepare(run: &Run) -> Result<Child, Ending> {
 
     Ok(Child {
         binary: binary()
-            .map_err(|error| Ending::could_not_start(format!("The program of the application is unknown: {error}.")))?,
+            .map_err(|error| Ending::could_not_start(format!("The application's binary can't be found: {error}.")))?,
         words,
         time_limit: run
             .time_limit_minutes

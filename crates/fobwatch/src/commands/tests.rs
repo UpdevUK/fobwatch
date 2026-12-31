@@ -257,7 +257,7 @@ async fn says_why_a_command_cannot_be_used() {
         );
         assert_eq!(
             problem("demo:nested"),
-            "The command demo:nested can't be scheduled: it has commands of its own."
+            "The command demo:nested can't be scheduled: it has subcommands."
         );
         assert_eq!(
             problem("demo:pair"),

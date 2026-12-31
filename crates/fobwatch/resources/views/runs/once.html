@@ -6,7 +6,7 @@
 {{ trail([(__("History"), route("fobwatch::pages::runs::index"))]) }}
 <div class="head"><h1>{{ __("Run a command once") }}</h1></div>
 {% if problems %}
-<div class="notice bad" role="alert"><p>{{ __("It isn't started yet. Please correct what is marked below.") }}</p></div>
+<div class="notice bad" role="alert"><p>{{ __("The command hasn't started. Please correct the fields marked below.") }}</p></div>
 {% endif %}
 <form class="form" method="post" action="{{ route("fobwatch::pages::once::store") }}">
     {{ csrf_field() }}
@@ -27,7 +27,7 @@
         {% if problems.arguments %}<p class="problem">{{ __(problems.arguments) }}</p>{% endif %}
         {{ arguments(fields, problems) }}
         <div class="field">
-            <label for="time_limit_minutes">{{ __("Stop it after this many minutes") }}</label>
+            <label for="time_limit_minutes">{{ __("Time limit in minutes") }}</label>
             <input id="time_limit_minutes" name="time_limit_minutes" value="{{ time_limit_minutes or "" }}" inputmode="numeric" autocomplete="off"{% if problems.time_limit_minutes %} aria-invalid="true"{% endif %} aria-describedby="time_limit_minutes-help">
             {% if problems.time_limit_minutes %}<p class="problem">{{ __(problems.time_limit_minutes) }}</p>{% endif %}
             <p class="help" id="time_limit_minutes-help">{{ __("Leave it blank for no limit.") }}</p>

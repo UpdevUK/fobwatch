@@ -39,10 +39,10 @@
     {% if field.help or field.default or field.secret or field.kind == "list" %}
     <div class="help" id="{{ id }}-help">
         {% if field.help %}<p>{{ field.help }}</p>{% endif %}
-        {% if field.kind == "list" and not field.choices %}<p>{{ __("Write each value on a line of its own.") }}</p>{% endif %}
+        {% if field.kind == "list" and not field.choices %}<p>{{ __("Write one value per line.") }}</p>{% endif %}
         {% if field.default %}<p>{{ __("If you leave it blank, the command uses :value.", value=field.default) }}</p>{% endif %}
         {% if field.secret %}
-        <p>{% if field.again %}{{ __("Type it again. For safety it isn't sent back.") }}
+        <p>{% if field.again %}{{ __("Enter it again. For security, it isn't sent back to this page.") }}
             {%- elif field.saved %}{{ __("A value is saved. Leave this blank to keep it.") }}
             {%- else %}{{ __("Nobody can read it here once it is saved.") }}{% endif %}</p>
         {% endif %}

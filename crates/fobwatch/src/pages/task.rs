@@ -70,17 +70,15 @@ fn problems(task: &Task) -> Vec<String> {
     match task.arguments() {
         Ok(arguments) => problems.extend(tasks::cannot_run(&task.command, &arguments)),
         Err(_) => problems.push(lang::get!(
-            "Its arguments can't be read, because the key of the application has changed. Edit the task to fill them in again."
+            "Its arguments can't be read, because the application key has changed. Edit the task to enter them again."
         )),
     }
     if task.timing().is_err() {
-        problems.push(lang::get!(
-            "Its schedule can't be read. Edit the task to choose again when it runs."
-        ));
+        problems.push(lang::get!("Its schedule can't be read. Edit the task to set it again."));
     }
     if task.slack_webhook().is_err() {
         problems.push(lang::get!(
-            "Its Slack address can't be read, because the key of the application has changed. Edit the task to fill it in again."
+            "Its Slack webhook URL can't be read, because the application key has changed. Edit the task to enter it again."
         ));
     }
 

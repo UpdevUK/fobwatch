@@ -37,7 +37,7 @@ pub(crate) fn status(status: RunStatus) -> String {
     }
 }
 
-/// When a task runs next, on the clocks of its time zone.
+/// When a task runs next, in its time zone.
 pub(crate) fn next(next: &Next, timezone: &str) -> String {
     match next {
         Next::At(run) => moment::of_run(run, timezone),
@@ -84,7 +84,7 @@ pub(crate) fn settings(settings: &TaskSettings, catalogue: &Catalogue) -> Vec<(S
             if settings.prevent_overlap {
                 lang::get!("The next run is skipped")
             } else {
-                lang::get!("The next run starts beside it")
+                lang::get!("The next run starts alongside it")
             },
         ),
         (
@@ -103,12 +103,12 @@ pub(crate) fn settings(settings: &TaskSettings, catalogue: &Catalogue) -> Vec<(S
                 settings.phone.as_deref(),
                 settings.slack_webhook.is_some(),
             )
-            .unwrap_or_else(|| lang::get!("Nobody gets one")),
+            .unwrap_or_else(|| lang::get!("None")),
         ),
         (
             lang::get!("History kept"),
             match (count(settings.keep_runs), count(settings.keep_days)) {
-                (None, None) => lang::get!("All of it"),
+                (None, None) => lang::get!("All runs"),
                 (runs, days) => [
                     runs.map(|runs| lang::choice!(runs, "The last run", "The last :count runs")),
                     days.map(|days| lang::choice!(days, "for one day", "for :count days")),

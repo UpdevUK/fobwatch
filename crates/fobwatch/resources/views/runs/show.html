@@ -9,7 +9,7 @@
     {% if task %}<a class="button" href="{{ route("fobwatch::pages::task::show", task.id) }}">{{ __("Open the task") }}</a>{% endif %}
 </div>
 <p class="unseen" role="status" data-announce></p>
-<p class="notice warn" role="status" data-broken hidden>{{ __("This page no longer updates itself. Load it again to see how far the run is.") }}</p>
+<p class="notice warn" role="status" data-broken hidden>{{ __("This page has stopped updating. Reload it to see the current state of the run.") }}</p>
 <div data-live>
 {% block live %}
 {% from "fobwatch::parts" import state %}
@@ -43,7 +43,7 @@
             {% if output %}<button type="button" data-copy data-copied="{{ __("Copied") }}" hidden>{{ __("Copy") }}</button>{% endif %}
         </header>
         {% if output %}
-        {% if output.truncated %}<p class="help">{{ __("It printed more than is kept. This is the end of it.") }}</p>{% endif %}
+        {% if output.truncated %}<p class="help">{{ __("The command printed more than is kept. This is the end of its output.") }}</p>{% endif %}
         <pre class="output" tabindex="0" aria-labelledby="output" data-output>
 {{ output.output }}</pre>
         {% elif run.status == "waiting" %}

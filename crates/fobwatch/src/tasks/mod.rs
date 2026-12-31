@@ -259,7 +259,7 @@ fn saving(task_id: Option<i64>, settings: &TaskSettings, by: &ChangedBy) -> Task
     }
 }
 
-/// The arguments and the Slack address, encrypted. None instead of nothing.
+/// The arguments and the Slack webhook URL, encrypted. None instead of nothing.
 fn sealed_values(settings: &TaskSettings) -> laravel::Result<(Option<String>, Option<String>)> {
     let arguments = sealed::unless_empty(&settings.arguments)?;
     let slack = settings.slack_webhook.as_ref().map(sealed::seal).transpose()?;

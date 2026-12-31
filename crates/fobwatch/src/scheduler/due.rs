@@ -35,7 +35,7 @@ pub(super) async fn add(worker: &Worker, minute: Timestamp) -> laravel::Result<(
     for task in tasks {
         let plan = match task.timing() {
             Ok(timing) => timing.plan(&task.timezone).map_err(|error| error.to_string()),
-            Err(error) => Err(format!("Its timing can't be read: {error}.")),
+            Err(error) => Err(format!("Its schedule can't be read: {error}.")),
         };
         let (status, reason) = match plan {
             Ok(plan) if plan.due_at(minute).is_none() => continue,
