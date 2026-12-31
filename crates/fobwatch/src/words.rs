@@ -2,9 +2,10 @@
 
 use laravel::lang;
 
-use crate::models::{Run, RunStatus};
-use crate::moment;
+use crate::commands::Catalogue;
+use crate::models::{NotifyOn, Run, RunStatus};
 use crate::outlook::Next;
+use crate::{TaskSettings, moment};
 
 /// How a run of a task ended, as a sentence without its full stop: "Nightly report failed".
 pub(crate) fn headline(task: &str, status: RunStatus) -> String {
@@ -55,6 +56,89 @@ pub(crate) fn reason(run: &Run) -> Option<String> {
         (None, Some(code)) if code != 0 => Some(lang::get!("The command ended with exit code :code.", code = code)),
         _ => None,
     }
+}
+
+/// The settings of a task, each with its name. Secrets stay hidden.
+pub(crate) fn settings(settings: &TaskSettings, catalogue: &Catalogue) -> Vec<(String, String)> {
+    let none = || lang::get!("None");
+    let count = |limit: Option<u32>| limit.map(i64::from);
+
+    vec![
+        (lang::get!("Description"), settings.description.clone()),
+        (
+            lang::get!("Command"),
+            catalogue.command_line(&settings.command, &settings.arguments),
+        ),
+        (
+            lang::get!("Schedule"),
+            format!("{} ({})", settings.timing, settings.timezone),
+        ),
+        (
+            lang::get!("Time limit"),
+            count(settings.time_limit_minutes).map_or_else(none, |minutes| {
+                lang::choice!(minutes, ":count minute", ":count minutes")
+            }),
+        ),
+        (
+            lang::get!("Still running"),
+            if settings.prevent_overlap {
+                lang::get!("The next run is skipped")
+            } else {
+                lang::get!("The next run starts beside it")
+            },
+        ),
+        (
+            lang::get!("Runs on"),
+            if settings.every_server {
+                lang::get!("Every server")
+            } else {
+                lang::get!("One server")
+            },
+        ),
+        (
+            lang::get!("Messages"),
+            told(
+                settings.notify_on,
+                settings.email.as_deref(),
+                settings.phone.as_deref(),
+                settings.slack_webhook.is_some(),
+            )
+            .unwrap_or_else(|| lang::get!("Nobody gets one")),
+        ),
+        (
+            lang::get!("History kept"),
+            match (count(settings.keep_runs), count(settings.keep_days)) {
+                (None, None) => lang::get!("All of it"),
+                (runs, days) => [
+                    runs.map(|runs| lang::choice!(runs, "The last run", "The last :count runs")),
+                    days.map(|days| lang::choice!(days, "for one day", "for :count days")),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", "),
+            },
+        ),
+    ]
+}
+
+/// Who gets the results, and when. None if nobody does.
+pub(crate) fn told(notify_on: NotifyOn, email: Option<&str>, phone: Option<&str>, slack: bool) -> Option<String> {
+    let who: Vec<String> = [
+        email.map(str::to_owned),
+        phone.map(str::to_owned),
+        slack.then(|| lang::get!("a Slack channel")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let who = Some(who.join(", ")).filter(|who| !who.is_empty())?;
+
+    Some(match notify_on {
+        NotifyOn::EveryRun => lang::get!(":who, after every run", who = who),
+        NotifyOn::Failure => lang::get!(":who, when a run fails", who = who),
+        NotifyOn::FailureAndRecovery => lang::get!(":who, when a run fails and when it works again", who = who),
+    })
 }
 
 /// How long something took: "450 ms", "12.3 s", "4 min 5 s" or "2 h 10 min".

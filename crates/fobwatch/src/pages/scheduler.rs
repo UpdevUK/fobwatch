@@ -32,16 +32,6 @@ struct CodeLine {
 
 impl CodeLine {
     fn new(task: InCode, timezone: &str) -> Self {
-        let next = if task.runs_here() {
-            let now = laravel::now().timestamp();
-            let next = task.timing.plan("UTC").ok().and_then(|plan| plan.next_after(now));
-            next.map_or_else(
-                || lang::get!("Not in the next four years"),
-                |run| moment::on_clock(run.at, timezone),
-            )
-        } else {
-            lang::get!("Not in this environment")
-        };
         let mut notes = Vec::new();
         if let Some(seconds) = task.every_seconds {
             notes.push(lang::get!("Every :count seconds within the minute", count = seconds));
@@ -54,9 +44,9 @@ impl CodeLine {
         }
 
         Self {
-            name: task.name,
             schedule: format!("{} (UTC)", task.timing),
-            next,
+            next: task.next(timezone),
+            name: task.name,
             notes,
         }
     }

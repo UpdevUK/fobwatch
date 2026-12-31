@@ -7,7 +7,7 @@ use laravel::view::View;
 use super::layout::Layout;
 use super::recent;
 use super::runs::{Line, PER_PAGE};
-use crate::models::{NotifyOn, Run, Task};
+use crate::models::{Run, Task};
 use crate::outlook::{Next, Starts};
 use crate::{Catalogue, moment, tasks, words};
 
@@ -55,7 +55,7 @@ pub async fn show(Params(task): Params<i64>, request: Request) -> laravel::Resul
         data! {
             layout => Layout::load(&request, "tasks").await?,
             problems => problems(&task),
-            told => told(&task),
+            told => words::told(task.notify_on, task.email.as_deref(), task.phone.as_deref(), task.has_slack()),
             times => recent::times(task.id, &task.timezone).await?,
             created => changed(task.created_at, task.created_by_name.as_deref(), &task.timezone),
             updated => changed(task.updated_at, task.updated_by_name.as_deref(), &task.timezone),
@@ -85,25 +85,6 @@ fn problems(task: &Task) -> Vec<String> {
     }
 
     problems
-}
-
-/// Who gets the results, and when. None if nobody does.
-fn told(task: &Task) -> Option<String> {
-    let who: Vec<String> = [
-        task.email.clone(),
-        task.phone.clone(),
-        task.has_slack().then(|| lang::get!("a Slack channel")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let who = Some(who.join(", ")).filter(|who| !who.is_empty())?;
-
-    Some(match task.notify_on {
-        NotifyOn::EveryRun => lang::get!(":who, after every run", who = who),
-        NotifyOn::Failure => lang::get!(":who, when a run fails", who = who),
-        NotifyOn::FailureAndRecovery => lang::get!(":who, when a run fails and when it works again", who = who),
-    })
 }
 
 fn changed(at: laravel::time::Timestamp, by: Option<&str>, timezone: &str) -> String {
