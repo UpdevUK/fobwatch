@@ -18,6 +18,7 @@
 
 use laravel::event::Event;
 use laravel::queue::Queueable;
+use laravel::time::Timestamp;
 
 use crate::ChangedBy;
 use crate::models::{Run, RunKind, RunStatus};
@@ -112,6 +113,22 @@ task_events! {
     TaskDisabled,
 }
 
+/// Somebody paused all tasks, or changed until when they are paused.
+#[derive(Debug, Clone, Event, Queueable)]
+pub struct TasksPaused {
+    /// When they go on by themselves. None if somebody has to resume them.
+    pub until: Option<Timestamp>,
+    /// Who did it.
+    pub by: ChangedBy,
+}
+
+/// Somebody ended a pause. Nothing tells of a pause that ends by itself.
+#[derive(Debug, Clone, Event, Queueable)]
+pub struct TasksResumed {
+    /// Who did it.
+    pub by: ChangedBy,
+}
+
 /// The command of a run starts.
 #[derive(Debug, Clone, Event, Queueable)]
 pub struct RunStarted {
@@ -169,5 +186,12 @@ impl RunFinished {
             exit_code: run.exit_code,
             duration_ms: run.duration_ms,
         }
+    }
+}
+
+/// Reports what a listener returned. By now the change is saved, and a listener that fails can't undo it.
+pub(crate) fn tell(listeners: laravel::Result<()>) {
+    if let Err(error) = listeners {
+        laravel::report(error);
     }
 }

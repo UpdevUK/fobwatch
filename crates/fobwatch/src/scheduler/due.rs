@@ -6,7 +6,7 @@ use super::worker;
 use crate::commands::{Arguments, Catalogue};
 use crate::models::{Run, RunKind, RunStatus, Task};
 use crate::runner::{self, record::Worker};
-use crate::sealed;
+use crate::{sealed, tasks};
 
 /// How late a run may still be added. Later than this, the row that proves that another server had it may be gone.
 const LATEST_SECONDS: i64 = 5 * 60;
@@ -18,6 +18,10 @@ pub(super) async fn add(worker: &Worker, minute: Timestamp) -> laravel::Result<(
     worker::sign_in(worker).await?;
     if laravel::now().timestamp().as_second() - minute.as_second() > LATEST_SECONDS {
         tracing::warn!("The scheduler came too late to start the tasks of {minute}");
+        return Ok(());
+    }
+
+    if tasks::current_pause().await?.is_some() {
         return Ok(());
     }
 

@@ -22,15 +22,17 @@
 //! ```
 
 mod check;
+mod pause;
 mod settings;
 
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::validation::{InvalidInput, ValidationError};
 
+pub use self::pause::{current_pause, pause, resume};
 pub use self::settings::TaskSettings;
 use crate::ChangedBy;
-use crate::events::{TaskCreated, TaskDeleted, TaskDeleting, TaskDisabled, TaskEnabled, TaskSaving, TaskUpdated};
+use crate::events::{TaskCreated, TaskDeleted, TaskDeleting, TaskDisabled, TaskEnabled, TaskSaving, TaskUpdated, tell};
 use crate::models::Task;
 use crate::sealed;
 
@@ -252,12 +254,5 @@ fn refused(error: laravel::Error) -> ValidationError {
     match error.downcast_ref::<InvalidInput>() {
         Some(messages) => ValidationError::Invalid(messages.clone()),
         None => ValidationError::Failed(error),
-    }
-}
-
-/// The change is saved by now. A listener that fails can't undo it, so its error is only reported.
-fn tell(listeners: laravel::Result<()>) {
-    if let Err(error) = listeners {
-        laravel::report(error);
     }
 }

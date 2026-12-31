@@ -4,6 +4,7 @@ use super::Active;
 use crate::models::{Run, RunKind, RunStatus, Task};
 use crate::runner::record::{self, Claimed, Worker};
 use crate::runner::{self, Orders};
+use crate::tasks;
 
 /// How long a planned run waits for a free place. Much later, it would do more harm than good.
 const PLANNED_MINUTES: i64 = 60;
@@ -63,6 +64,10 @@ async fn start(run: Run, worker: &Worker, patient: bool) -> laravel::Result<Opti
         };
         if run.kind == RunKind::Scheduled && !task.enabled {
             skip(&run, "The task was switched off before it started.").await?;
+            return Ok(None);
+        }
+        if run.kind == RunKind::Scheduled && tasks::current_pause().await?.is_some() {
+            skip(&run, "All tasks were paused before it started.").await?;
             return Ok(None);
         }
         if task.prevent_overlap {
