@@ -9,7 +9,7 @@ use laravel::validation::{InvalidInput, ValidationError};
 use serde::Serialize;
 
 use super::file::{FileTask, Unreadable};
-use crate::commands::{Catalogue, FieldKind};
+use crate::commands::{Catalogue, Field, FieldKind};
 use crate::events::{TaskCreated, tell};
 use crate::models::Task;
 use crate::{Arguments, ChangedBy, TaskSettings, tasks, words};
@@ -218,10 +218,11 @@ impl Step {
     ) -> laravel::Result<Self> {
         let current = here.as_ref().map(|task| {
             // What can't be read here any more counts as blank, so that an import can repair it.
-            let nothing = || crate::Timing::at([]);
+            let mut timing = task.timing().unwrap_or_else(|_| crate::Timing::at([]));
+            timing.tidy();
             task.settings_with(
                 task.arguments().unwrap_or_default(),
-                task.timing().unwrap_or_else(|_| nothing()),
+                timing,
                 task.slack_webhook().unwrap_or_default(),
             )
         });
@@ -420,6 +421,17 @@ fn changes(from: Option<&TaskSettings>, to: &TaskSettings, catalogue: &Catalogue
 fn hides(from: &TaskSettings, to: &TaskSettings, catalogue: &Catalogue) -> bool {
     let line = |settings: &TaskSettings| catalogue.command_line(&settings.command, &settings.arguments);
     let slack = from.slack_webhook != to.slack_webhook && from.slack_webhook.is_some() && to.slack_webhook.is_some();
+    // Another argument can be different as well. Then the line about the command is there, but it hides both secrets.
+    let another_secret = |field: &Field| {
+        let values = |settings: &TaskSettings| settings.arguments.get(&field.name).map(<[String]>::to_vec);
+        field.secret && matches!((values(from), values(to)), (Some(from), Some(to)) if from != to)
+    };
+    let secrets = || {
+        let fields = catalogue
+            .find(&to.command)
+            .map(|command| command.fields(&Arguments::new()));
+        from.command == to.command && fields.unwrap_or_default().iter().any(another_secret)
+    };
 
-    slack || (from.arguments != to.arguments && line(from) == line(to))
+    slack || (from.arguments != to.arguments && (line(from) == line(to) || secrets()))
 }

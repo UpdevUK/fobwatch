@@ -212,25 +212,34 @@ impl Timing {
         Plan::new(self, find_zone(zone)?)
     }
 
-    /// Puts the lists in order. The same times in another order aren't another timing.
+    /// Brings equal timings into the same form. The same times in another order aren't another timing, and seven days of
+    /// the week are every day.
     pub(crate) fn tidy(&mut self) {
         fn sort<T: Ord>(list: &mut Vec<T>) {
             list.sort_unstable();
             list.dedup();
         }
 
-        if let Rule::Parts { every, days, months } = &mut self.rule {
-            match every {
-                Every::HourAt(minutes) => sort(minutes),
-                Every::DayAt(times) => sort(times),
-                Every::Minutes(_) => {}
+        match &mut self.rule {
+            Rule::Parts { every, days, months } => {
+                match every {
+                    Every::HourAt(minutes) => sort(minutes),
+                    Every::DayAt(times) => sort(times),
+                    Every::Minutes(_) => {}
+                }
+                match days {
+                    Days::Week(week) => {
+                        sort(week);
+                        if week.len() == 7 {
+                            *days = Days::All;
+                        }
+                    }
+                    Days::Month(month) => sort(&mut month.days),
+                    Days::All => {}
+                }
+                sort(months);
             }
-            match days {
-                Days::Week(days) => sort(days),
-                Days::Month(month) => sort(&mut month.days),
-                Days::All => {}
-            }
-            sort(months);
+            Rule::Cron { expression } => *expression = expression.split_whitespace().collect::<Vec<_>>().join(" "),
         }
     }
 
