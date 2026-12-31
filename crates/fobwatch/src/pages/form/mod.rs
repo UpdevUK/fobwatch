@@ -158,7 +158,7 @@ const fn notify_name(notify_on: NotifyOn) -> &'static str {
     }
 }
 
-fn number(field: &str, text: Option<&str>, problems: &mut InvalidInput) -> Option<u32> {
+pub(super) fn number(field: &str, text: Option<&str>, problems: &mut InvalidInput) -> Option<u32> {
     let number = text?.parse().ok();
     if number.is_none() {
         problems.add(field, "Enter a whole number, or leave it blank.");

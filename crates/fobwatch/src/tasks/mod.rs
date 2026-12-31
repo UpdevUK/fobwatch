@@ -33,14 +33,33 @@ use laravel::validation::{InvalidInput, ValidationError};
 pub use self::pause::{current_pause, pause, resume};
 pub use self::run::{OneOff, run_now, run_once, stop_run};
 pub use self::settings::TaskSettings;
-use crate::ChangedBy;
 use crate::events::{TaskCreated, TaskDeleted, TaskDeleting, TaskDisabled, TaskEnabled, TaskSaving, TaskUpdated, tell};
 use crate::models::Task;
 use crate::sealed;
+use crate::{Arguments, ChangedBy};
 
 /// Checks and tidies settings without saving them.
 pub(crate) async fn check(settings: TaskSettings) -> Result<TaskSettings, ValidationError> {
     check::settings(settings).await
+}
+
+/// Why a command can't run with these arguments, or no longer can, in one line.
+pub(crate) fn cannot_run(command: &str, arguments: &Arguments) -> Option<String> {
+    let mut problems = InvalidInput::new();
+    check::command(command, arguments, &mut problems);
+    let messages: Vec<String> = problems
+        .errors()
+        .iter()
+        .flat_map(|(field, messages)| {
+            let argument = field.strip_prefix("arguments.");
+            messages.iter().map(move |message| match argument {
+                Some(name) => format!("{name}: {message}"),
+                None => message.clone(),
+            })
+        })
+        .collect();
+
+    (!messages.is_empty()).then(|| messages.join(" "))
 }
 
 /// Creates a task.

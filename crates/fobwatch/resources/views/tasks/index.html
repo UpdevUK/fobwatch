@@ -56,7 +56,7 @@
         {% for task in list.data %}
         <tr{% if not task.enabled %} class="off"{% endif %}>
             <th scope="row">
-                <a class="title" href="{{ route("fobwatch::pages::edit::edit", task.id) }}">{{ task.description }}</a>
+                <a class="title" href="{{ route("fobwatch::pages::task::show", task.id) }}">{{ task.description }}</a>
                 <span class="help">{{ task.schedule }}{% if task.timezone %} ({{ task.timezone }}){% endif %}</span>
                 <code>{{ task.command_line }}</code>
             </th>

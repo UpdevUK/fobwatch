@@ -219,7 +219,7 @@
 
     <p class="actions">
         <button class="main">{{ __("Save") }}</button>
-        <a class="button" href="{{ route("fobwatch::pages::tasks::index") }}">{{ __("Cancel") }}</a>
+        <a class="button" href="{{ route("fobwatch::pages::task::show", task.id) if task else route("fobwatch::pages::tasks::index") }}">{{ __("Cancel") }}</a>
         {% if task %}<a class="button away" href="{{ route("fobwatch::pages::edit::confirm", task.id) }}">{{ __("Delete this task") }}</a>{% endif %}
     </p>
 </form>

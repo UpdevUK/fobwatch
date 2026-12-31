@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use super::form::{ArgumentsForm, Shown, TaskForm, TimingForm, by_field, show_arguments};
 use super::layout::Layout;
-use super::{DONE, PROBLEM, in_words, sender, tasks as list};
+use super::{DONE, PROBLEM, in_words, sender, task, tasks as list};
 use crate::commands::Catalogue;
 use crate::models::{Run, Task};
 use crate::outlook::{Next, Starts};
@@ -22,7 +22,7 @@ const PREVIEW: usize = 5;
 
 #[laravel::query]
 pub struct Chosen {
-    command: Option<String>,
+    pub(super) command: Option<String>,
 }
 
 /// A command to choose, or why it can't be.
@@ -37,7 +37,7 @@ pub(super) struct Choice {
 pub async fn create(Query(chosen): Query<Chosen>, request: Request) -> laravel::Result<View> {
     let Some(command) = chosen.command else {
         let address = route!(create)?;
-        return choose(&request, address, route!(list::index)?).await;
+        return choose(&request, "tasks", address, route!(list::index)?).await;
     };
     let settings = blank(command);
 
@@ -60,7 +60,7 @@ pub async fn command(Params(task): Params<i64>, request: Request) -> laravel::Re
     let task = Task::find_or_fail(task).await?;
     let address = route!(edit, task.id)?;
 
-    choose(&request, address.clone(), address).await
+    choose(&request, "tasks", address.clone(), address).await
 }
 
 pub async fn edit(Params(task): Params<i64>, Query(chosen): Query<Chosen>, request: Request) -> laravel::Result<View> {
@@ -179,11 +179,16 @@ fn readable(task: &Task) -> (TaskSettings, Vec<String>) {
     (task.settings_with(arguments, timing, slack), notes)
 }
 
-async fn choose(request: &Request, address: String, back: String) -> laravel::Result<View> {
+pub(super) async fn choose(
+    request: &Request,
+    section: &'static str,
+    address: String,
+    back: String,
+) -> laravel::Result<View> {
     Ok(view(
         "fobwatch::tasks.commands",
         data! {
-            layout => Layout::load(request, "tasks").await?,
+            layout => Layout::load(request, section).await?,
             commands => choices(), address, back,
         },
     ))
@@ -235,12 +240,12 @@ impl<'a> Page<'a> {
         self
     }
 
-    /// Goes back to the tasks if everything is saved, and shows the form again if not.
+    /// Goes to the task if everything is saved, and shows the form again if not.
     ///
     /// It isn't a redirect, because everything that somebody typed would have to fit in the session.
     async fn answer(self, form: TaskForm, result: Result<Task, ValidationError>) -> laravel::Result<Response> {
         match result {
-            Ok(task) => Ok(redirect!(list::index)
+            Ok(task) => Ok(redirect!(task::show, task.id)
                 .with(DONE, runs_next(&task).await?)
                 .into_response()),
             Err(ValidationError::Invalid(problems)) => Ok(self
@@ -265,7 +270,13 @@ impl<'a> Page<'a> {
         };
         let posted = !problems.is_empty();
         let name = form.command.clone().unwrap_or_default();
-        let (about, problem, fields) = describe(&name, &arguments, saved, posted.then_some(&form.arguments));
+        let nothing = Arguments::new();
+        let kept = if saved.command == name {
+            &saved.arguments
+        } else {
+            &nothing
+        };
+        let (about, problem, fields) = describe(&name, &arguments, kept, posted.then_some(&form.arguments));
 
         let mut zones = time_zones();
         if let Some(zone) = &form.timezone
@@ -300,19 +311,12 @@ impl<'a> Page<'a> {
 }
 
 /// What the page says about a command, and its fields.
-fn describe(
+pub(super) fn describe(
     name: &str,
     arguments: &Arguments,
-    saved: &TaskSettings,
+    saved: &Arguments,
     typed: Option<&ArgumentsForm>,
 ) -> (Option<String>, Option<String>, Vec<Shown>) {
-    let nothing = Arguments::new();
-    let saved = if saved.command == name {
-        &saved.arguments
-    } else {
-        &nothing
-    };
-
     match Catalogue::current().find(name) {
         Ok(command) => (command.about(), None, show_arguments(&command, arguments, saved, typed)),
         Err(problem) => (None, Some(problem.to_string()), Vec::new()),

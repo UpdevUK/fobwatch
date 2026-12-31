@@ -5,6 +5,8 @@ mod edit;
 mod form;
 mod layout;
 mod pause;
+pub(crate) mod runs;
+mod task;
 mod tasks;
 mod theme;
 
@@ -39,6 +41,7 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
             route.get("/tasks/new", edit::create);
             route.post("/tasks/new", edit::store);
             route.post("/tasks/preview", edit::preview);
+            route.get("/tasks/{task}", task::show);
             route.get("/tasks/{task}/edit", edit::edit);
             route.post("/tasks/{task}/edit", edit::update);
             route.get("/tasks/{task}/command", edit::command);
@@ -47,6 +50,9 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
             route.post("/tasks/{task}/run", tasks::run);
             route.post("/tasks/{task}/enable", tasks::enable);
             route.post("/tasks/{task}/disable", tasks::disable);
+            route.get("/runs", runs::index);
+            route.get("/runs/{run}", runs::show);
+            route.post("/runs/{run}/stop", runs::stop);
             route.get("/pause", pause::show);
             route.post("/pause", pause::store);
             route.delete("/pause", pause::destroy);
