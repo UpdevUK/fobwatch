@@ -40,6 +40,19 @@ impl Clear {
     }
 }
 
+/// Take a while
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:slow")]
+pub struct Slow {}
+
+#[laravel::console::command]
+impl Slow {
+    async fn handle(self) -> laravel::Result<()> {
+        laravel::task::sleep(std::time::Duration::from_secs(30)).await;
+        Ok(())
+    }
+}
+
 pub fn add(commands: &mut Commands) {
-    commands.add::<Report>().add::<Clear>();
+    commands.add::<Report>().add::<Clear>().add::<Slow>();
 }
