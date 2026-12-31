@@ -4,6 +4,7 @@ pub(crate) mod access;
 mod edit;
 mod form;
 mod layout;
+mod once;
 mod pause;
 pub(crate) mod runs;
 mod task;
@@ -51,6 +52,8 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
             route.post("/tasks/{task}/enable", tasks::enable);
             route.post("/tasks/{task}/disable", tasks::disable);
             route.get("/runs", runs::index);
+            route.get("/runs/new", once::create);
+            route.post("/runs/new", once::store);
             route.get("/runs/{run}", runs::show);
             route.post("/runs/{run}/stop", runs::stop);
             route.get("/pause", pause::show);

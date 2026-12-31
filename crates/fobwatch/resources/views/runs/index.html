@@ -4,6 +4,7 @@
 {% block content %}
 <div class="head">
     <h1>{{ __("History") }}</h1>
+    <a class="button" href="{{ route("fobwatch::pages::once::create") }}">{{ __("Run something else now") }}</a>
 </div>
 <form class="filter" method="get" action="{{ route("fobwatch::pages::runs::index") }}" role="search" data-search="results">
     <label>
