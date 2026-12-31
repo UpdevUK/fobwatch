@@ -25,6 +25,10 @@ tracing = "0.1"
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [[test]]
+name = "pause"
+required-features = ["database-sqlite"]
+
+[[test]]
 name = "provider"
 required-features = ["database-sqlite"]
 
