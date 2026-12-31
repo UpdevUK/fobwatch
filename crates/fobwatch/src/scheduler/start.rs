@@ -31,22 +31,30 @@ pub(super) async fn waiting(shift: &mut Shift, limit: usize) -> laravel::Result<
         .await?;
     let mut free = limit.saturating_sub(usize::try_from(running).unwrap_or(usize::MAX));
 
+    let mut failed = None;
     for run in runs {
-        if let Some(reason) = expired(&run) {
-            skip(shift, &run, &reason).await?;
-            continue;
-        }
         let elsewhere = !run.server_key.is_empty() && run.server_key != shift.worker.server;
-        if elsewhere || free == 0 {
-            continue;
-        }
-        if let Some(started) = start(shift, run).await? {
-            shift.active.push(started);
-            free -= 1;
+        let result = if let Some(reason) = expired(&run) {
+            skip(shift, &run, &reason).await
+        } else if elsewhere || free == 0 {
+            Ok(())
+        } else {
+            start(shift, run).await.map(|started| {
+                if let Some(started) = started {
+                    shift.active.push(started);
+                    free -= 1;
+                }
+            })
+        };
+        // The others can still start.
+        if let Err(error) = result
+            && let Some(error) = failed.replace(error)
+        {
+            laravel::report(error);
         }
     }
 
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 /// Starts a run, unless something has changed since it was added.

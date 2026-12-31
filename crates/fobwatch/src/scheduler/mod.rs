@@ -125,6 +125,7 @@ async fn rounds(shift: &mut Shift) -> laravel::Result<()> {
     let look = shift.mode.look;
     let ends = Instant::now() + until_second(shift.minute, LAST_SECOND);
     let mut due_added = false;
+    let mut all_started = true;
     // Whether to look for runs even if this process should look only once: at first, and when a place becomes free.
     let mut may_start = true;
     let mut watch = Watch::default();
@@ -133,8 +134,8 @@ async fn rounds(shift: &mut Shift) -> laravel::Result<()> {
 
     loop {
         let in_time = Instant::now() < ends;
-        // As long as the runs of this minute aren't there, it tries again.
-        let goes_on = in_time && (look.is_some() || !due_added);
+        // As long as the runs of this minute aren't there or can't start, it tries again.
+        let goes_on = in_time && (look.is_some() || !due_added || !all_started);
         let open = shift.signals.order() == Order::Run && (may_start || goes_on);
 
         if open && !due_added {
@@ -151,7 +152,9 @@ async fn rounds(shift: &mut Shift) -> laravel::Result<()> {
             }
         }
         if open {
-            note(real, start::waiting(shift, limit).await)?;
+            let result = start::waiting(shift, limit).await;
+            all_started = result.is_ok();
+            note(real, result)?;
         }
         if due_added && !cleaned {
             cleaned = true;
@@ -173,7 +176,7 @@ async fn rounds(shift: &mut Shift) -> laravel::Result<()> {
         // Whether a silent run is lost takes 45 seconds to find out, and the minute may be over before. If each process
         // left then, none would ever know.
         let in_time = Instant::now() < ends;
-        let goes_on = in_time && (look.is_some() || !due_added);
+        let goes_on = in_time && (look.is_some() || !due_added || !all_started);
         let stays = shift.signals.order() == Order::Run && (goes_on || watch.is_unsure());
         if shift.active.is_empty() && !stays {
             return Ok(());

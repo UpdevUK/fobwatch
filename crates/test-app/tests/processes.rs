@@ -329,6 +329,38 @@ async fn it_tries_again_if_the_database_was_locked() {
 }
 
 #[tokio::test]
+async fn it_tries_again_if_a_run_could_not_start() {
+    let place = Place::new("it_tries_again_if_a_run_could_not_start").await;
+    for _ in 0..3 {
+        place.task("demo:count", Arguments::new().with("to", 1)).await;
+    }
+    let second = laravel::time::Timestamp::now().as_second().rem_euclid(60);
+    if second > 45 {
+        tokio::time::sleep(Duration::from_secs(u64::try_from(60 - second).unwrap())).await;
+    }
+    let refuse = async || {
+        db::query!(
+            "CREATE TRIGGER refuse BEFORE UPDATE OF status ON fobwatch_runs
+             WHEN NEW.id = 1 AND NEW.status = 'running' BEGIN SELECT RAISE(ABORT, 'no'); END"
+        )
+        .statement()
+        .await
+        .unwrap();
+    };
+    place.app.scope(refuse).await;
+    let process = place.schedule_run("one", "0");
+
+    // The others don't wait for it.
+    place.wait_for(RunStatus::Succeeded).await;
+    assert_eq!(place.runs().await[0].status, RunStatus::Waiting);
+    let allow = async || db::query!("DROP TRIGGER refuse").statement().await.unwrap();
+    place.app.scope(allow).await;
+    assert_eq!(ends_within(20, process).await, Some(0));
+    let ended: Vec<RunStatus> = place.runs().await.iter().map(|run| run.status).collect();
+    assert_eq!(ended, [RunStatus::Succeeded; 3]);
+}
+
+#[tokio::test]
 #[ignore = "takes up to two minutes"]
 async fn another_server_notices_that_one_is_gone() {
     let place = Place::new("another_server_notices_that_one_is_gone").await;
