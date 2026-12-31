@@ -1,9 +1,12 @@
+use std::path::PathBuf;
+
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 
 use crate::FobwatchConfig;
 use crate::commands::CommandRules;
+use crate::runner::RunnerOptions;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -22,6 +25,7 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 #[derive(Debug, Default)]
 pub struct Fobwatch {
     commands: CommandRules,
+    runner: RunnerOptions,
 }
 
 impl Fobwatch {
@@ -68,13 +72,23 @@ impl Fobwatch {
         self.commands.secret.extend(names.into_iter().map(Into::into));
         self
     }
+
+    /// Starts commands with this program instead of the one that runs now.
+    ///
+    /// A test that runs due tasks needs this, because the program that runs a test is the test itself.
+    #[must_use]
+    pub fn binary(mut self, path: impl Into<PathBuf>) -> Self {
+        self.runner.binary = Some(path.into());
+        self
+    }
 }
 
 impl ServiceProvider for Fobwatch {
     fn config(&self, config: &mut Config, env: &Env) {
         config
             .discover(env!("CARGO_CRATE_NAME"), env)
-            .set(self.commands.clone());
+            .set(self.commands.clone())
+            .set(self.runner.clone());
     }
 
     fn register(&self, app: &mut Registrar) {

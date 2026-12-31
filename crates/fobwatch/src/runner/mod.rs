@@ -1,0 +1,194 @@
+//! Runs the command of one run, and records how it went.
+
+mod child;
+pub(crate) mod record;
+mod tail;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use tokio::sync::{Notify, watch};
+
+use self::child::{Child, Ending};
+use self::record::Claim;
+use self::tail::Tail;
+use crate::commands::{Arguments, Catalogue};
+use crate::events::{RunFinished, RunStarted};
+use crate::models::{Run, RunStatus};
+use crate::{FobwatchConfig, sealed};
+
+/// How often the output of a running command is saved.
+const SAVE_EVERY: Duration = Duration::from_secs(5);
+
+/// How long to wait before saving a result again.
+const TRY_AGAIN_AFTER: Duration = Duration::from_secs(2);
+
+/// How long a result is worth another try when the database can't be reached.
+const KEEP_TRYING: Duration = Duration::from_secs(600);
+
+/// How commands are started. The developer can change it for tests.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RunnerOptions {
+    /// The program of the application, if it isn't the one that runs now.
+    pub(crate) binary: Option<PathBuf>,
+}
+
+/// What a running command is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Order {
+    /// Nothing special.
+    Run,
+    /// The scheduler stops as soon as its commands have ended.
+    Finish,
+    /// Somebody stopped the run.
+    Stop,
+    /// Somebody interrupted the scheduler.
+    Interrupt,
+    /// The task was deleted.
+    Deleted,
+}
+
+impl Order {
+    const fn stops(self) -> bool {
+        !matches!(self, Self::Run | Self::Finish)
+    }
+
+    fn reason(self) -> Option<String> {
+        match self {
+            // The run already says who stopped it.
+            Self::Run | Self::Finish | Self::Stop => None,
+            Self::Interrupt => Some("The scheduler was interrupted.".to_owned()),
+            Self::Deleted => Some("The task was deleted.".to_owned()),
+        }
+    }
+}
+
+/// Runs the command of a run that this process has claimed.
+///
+/// Never fails: whatever goes wrong is the result of the run. `patient` is false in tests, where nobody wants to wait for
+/// a database that is gone.
+pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, patient: bool) {
+    tell(RunStarted::new(&run).dispatch().await);
+
+    let output_kb = laravel::config().section::<FobwatchConfig>().output_kb as usize;
+    let tail = Arc::new(Mutex::new(Tail::new(output_kb * 1024)));
+    let began = Instant::now();
+    let ending = match prepare(&run) {
+        Err(ending) => ending,
+        Ok(child) => {
+            let over = Notify::new();
+            let (ending, ()) = tokio::join!(
+                async {
+                    // In a task of its own, so that a panic is a result as well.
+                    let ended = laravel::task::spawn(child.run(Arc::clone(&tail), orders)).await;
+                    over.notify_one();
+                    ended.unwrap_or_else(|error| Ending {
+                        status: RunStatus::Failed,
+                        reason: Some(format!("The scheduler lost the command: {error}.")),
+                        exit_code: None,
+                    })
+                },
+                save_output_until(&over, run.id, &tail),
+            );
+            ending
+        }
+    };
+    let duration = began.elapsed();
+
+    let (output, truncated) = tail.lock().unwrap_or_else(PoisonError::into_inner).text();
+    let finished = loop {
+        match record::finish(&run, &claim, &ending, duration, &output, truncated).await {
+            Ok(finished) => break finished,
+            Err(error) => {
+                laravel::report(error);
+                if !patient || began.elapsed() > duration + KEEP_TRYING {
+                    return;
+                }
+                tokio::time::sleep(TRY_AGAIN_AFTER).await;
+            }
+        }
+    };
+    // Without a row, the task was deleted while the command ran.
+    if let Some(run) = finished {
+        tell(RunFinished::new(&run).dispatch().await);
+    }
+}
+
+/// Turns the stored command into words, with the rules and the arguments as they are now.
+fn prepare(run: &Run) -> Result<Child, Ending> {
+    let arguments = match run.sealed_arguments.as_deref().map(sealed::open::<Arguments>) {
+        None => Arguments::new(),
+        Some(Ok(arguments)) => arguments,
+        Some(Err(error)) => {
+            laravel::report(error);
+            return Err(Ending::could_not_start(
+                "Its arguments can't be read, because they were saved with another key of the application. Enter them again.",
+            ));
+        }
+    };
+    let catalogue = Catalogue::current();
+    let command = catalogue
+        .find(&run.command)
+        .map_err(|problem| Ending::could_not_start(problem.to_string()))?;
+    let mut words = vec![run.command.clone()];
+    words.extend(
+        command
+            .words(&arguments)
+            .map_err(|problems| Ending::could_not_start(problems.to_string()))?,
+    );
+
+    Ok(Child {
+        binary: binary()
+            .map_err(|error| Ending::could_not_start(format!("The program of the application is unknown: {error}.")))?,
+        words,
+        time_limit: run
+            .time_limit_minutes
+            .and_then(|minutes| u64::try_from(minutes).ok())
+            .map(|minutes| Duration::from_secs(minutes * 60)),
+    })
+}
+
+fn binary() -> std::io::Result<PathBuf> {
+    if let Some(binary) = &laravel::config().section::<RunnerOptions>().binary {
+        return Ok(binary.clone());
+    }
+
+    let running = std::env::current_exe()?;
+    // Linux says so when a new version has replaced the program. The new one is the right one to start.
+    let replaced = running.to_str().and_then(|path| path.strip_suffix(" (deleted)"));
+
+    Ok(replaced.map_or_else(|| running.clone(), PathBuf::from))
+}
+
+/// Saves new output from time to time, so that people can follow it.
+async fn save_output_until(over: &Notify, run_id: i64, tail: &Mutex<Tail>) {
+    let mut saved = 0;
+    loop {
+        tokio::select! {
+            () = over.notified() => return,
+            () = tokio::time::sleep(SAVE_EVERY) => {}
+        }
+
+        let (seen, (output, truncated)) = {
+            let tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
+            if tail.seen() == saved {
+                continue;
+            }
+            (tail.seen(), tail.text())
+        };
+        match record::save_output(run_id, &output, truncated).await {
+            Ok(()) => saved = seen,
+            Err(error) => laravel::report(error),
+        }
+    }
+}
+
+/// A listener that fails doesn't change what happened.
+fn tell(listeners: laravel::Result<()>) {
+    if let Err(error) = listeners {
+        laravel::report(error);
+    }
+}
