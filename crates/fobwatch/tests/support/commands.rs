@@ -102,6 +102,37 @@ impl Backup {
     }
 }
 
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum Format {
+    Csv,
+    #[value(alias = "xlsx")]
+    Excel,
+    #[value(hide = true)]
+    Xml,
+}
+
+/// Write the orders to files
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:export")]
+pub struct Export {
+    /// The kind of file
+    #[arg(long, value_enum, ignore_case = true)]
+    format: Option<Format>,
+    /// Other kinds beside it
+    #[arg(long, value_enum)]
+    also: Vec<Format>,
+    /// The first lines of each file
+    #[arg(long)]
+    line: Vec<String>,
+}
+
+#[laravel::console::command]
+impl Export {
+    async fn handle(self) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn add(commands: &mut Commands) {
     commands
         .add::<Report>()
@@ -109,5 +140,6 @@ pub fn add(commands: &mut Commands) {
         .add::<Slow>()
         .add::<Exit>()
         .add::<Long>()
-        .add::<Backup>();
+        .add::<Backup>()
+        .add::<Export>();
 }

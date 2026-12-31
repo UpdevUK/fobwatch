@@ -28,7 +28,8 @@
         {% endfor %}
     </select>
     {% elif field.kind == "list" or "\n" in field.text %}
-    <textarea id="{{ id }}" name="{{ name }}" rows="3"{% if problem %} aria-invalid="true"{% endif %}{% if hints %} aria-describedby="{{ hints }}"{% endif %}>{{ field.text }}</textarea>
+    <textarea id="{{ id }}" name="{{ name }}" rows="3"{% if problem %} aria-invalid="true"{% endif %}{% if hints %} aria-describedby="{{ hints }}"{% endif %}>{# Browsers drop the first line break. #}
+{{ field.text }}</textarea>
     {% else %}
     <input id="{{ id }}" name="{{ name }}"
         type="{{ "password" if field.secret else "text" }}"{% if field.secret %} autocomplete="new-password"{% else %} autocomplete="off"{% endif %}{% if field.kind in ["number", "count"] %} inputmode="numeric"{% endif %}

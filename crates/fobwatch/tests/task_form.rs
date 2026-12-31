@@ -24,6 +24,8 @@ support::on_each_database! {
     keeps_replaces_and_removes_a_secret
     keeps_a_secret_that_an_option_can_do_without
     keeps_a_text_that_is_empty
+    keeps_values_that_it_does_not_offer
+    keeps_a_list_that_lines_cannot_show
     says_when_somebody_else_was_quicker
     shows_what_is_saved
     changes_a_task
@@ -378,6 +380,83 @@ async fn keeps_a_text_that_is_empty(app: Application) -> laravel::Result<()> {
 
     // Without the tick, the command uses its own value.
     app.post(&address).form(backup_form(&[])).await.assert_redirect();
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, Arguments::new());
+
+    Ok(())
+}
+
+/// Saves a task for `demo:export`, and returns its number and the address of its form.
+async fn export(arguments: Arguments) -> laravel::Result<(i64, String)> {
+    let settings = TaskSettings {
+        arguments,
+        ..TaskSettings::new("Export", "demo:export", Timing::at([time("08:30")]))
+    };
+    let id = tasks::create(settings, "test").await?.id;
+
+    Ok((id, format!("/fobwatch/tasks/{id}/edit")))
+}
+
+async fn keeps_values_that_it_does_not_offer(app: Application) -> laravel::Result<()> {
+    // An older name, a hidden value, and one in capital letters.
+    for (format, also) in [("xlsx", "xml"), ("xml", "xlsx"), ("CSV", "excel")] {
+        let arguments = Arguments::new()
+            .with("format", format)
+            .with("also", "csv")
+            .with("also", also);
+        let (id, address) = export(arguments.clone()).await?;
+        app.get(&address)
+            .await
+            .assert_see_html(&format!(r#"<option value="{format}" selected>{format}</option>"#))
+            .assert_see_html(&format!(r#"value="{also}" checked"#));
+
+        let fields = with(&[
+            ("command", "demo:export"),
+            ("arguments[values][format]", format),
+            ("arguments[values][also][]", "csv"),
+            ("arguments[values][line]", ""),
+        ]);
+        let ticked = [fields, vec![("arguments[values][also][]", also)]].concat();
+        app.post(&address).form(ticked).await.assert_redirect();
+        assert_eq!(Task::find_or_fail(id).await?.arguments()?, arguments, "{format}");
+    }
+    // A new task only gets the choices that the command offers.
+    app.get(format!("{NEW}?command=demo:export"))
+        .await
+        .assert_view_has("fields.0.choices.1.value", "excel")
+        .assert_view_missing("fields.0.choices.2");
+
+    Ok(())
+}
+
+async fn keeps_a_list_that_lines_cannot_show(app: Application) -> laravel::Result<()> {
+    let arguments = Arguments::new()
+        .with("line", "")
+        .with("line", "Orders\nof the week")
+        .with("line", " total");
+    let (id, address) = export(arguments.clone()).await?;
+    let lines = |typed| {
+        with(&[
+            ("command", "demo:export"),
+            ("arguments[values][format]", ""),
+            ("arguments[values][line]", typed),
+        ])
+    };
+    // Browsers leave out the line break after the start of the field.
+    app.get(&address)
+        .await
+        .assert_see_html(">\n\nOrders\nof the week\n total</textarea>");
+    let shown = "\r\nOrders\r\nof the week\r\n total";
+    app.post(&address).form(lines(shown)).await.assert_redirect();
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, arguments);
+
+    // Whoever changes it gets what they typed.
+    app.post(&address)
+        .form(lines("Orders\r\nof the month"))
+        .await
+        .assert_redirect();
+    let typed = Arguments::new().with("line", "Orders").with("line", "of the month");
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, typed);
+    app.post(&address).form(lines("")).await.assert_redirect();
     assert_eq!(Task::find_or_fail(id).await?.arguments()?, Arguments::new());
 
     Ok(())

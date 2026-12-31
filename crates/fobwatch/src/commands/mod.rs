@@ -10,7 +10,7 @@ mod tests;
 use laravel::console::clap;
 
 pub use self::arguments::Arguments;
-pub(crate) use self::fields::{Field, FieldKind};
+pub(crate) use self::fields::{Choice, Field, FieldKind};
 pub(crate) use self::rules::CommandRules;
 
 /// The commands of the application, as they are now. Fetching them builds the whole console, so do it once for a page.

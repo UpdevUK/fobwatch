@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::Arguments;
-use crate::commands::{AllowedCommand, Field, FieldKind};
+use crate::commands::{AllowedCommand, Choice, Field, FieldKind};
 
 /// What the fields hold, by the names of the arguments.
 #[laravel::input]
@@ -44,7 +44,8 @@ pub(crate) struct Shown {
 }
 
 impl ArgumentsForm {
-    /// Reads the fields of a command. A secret that is left blank keeps its saved value.
+    /// Reads the fields of a command. What a field can't show stays as it is saved, unless somebody changes the field: a
+    /// secret, and a list with a value that is empty or has several lines.
     pub(crate) fn read(&self, command: &AllowedCommand<'_>, saved: &Arguments) -> Arguments {
         let mut arguments = Arguments::new();
         for field in command.fields(&Arguments::new()) {
@@ -53,12 +54,15 @@ impl ArgumentsForm {
             let blank = typed.as_ref().is_none_or(Vec::is_empty);
             // An option with a tick is only given with the tick.
             let left_out = field.value_optional && typed.is_none();
-            if field.secret
-                && blank
-                && !left_out
-                && !self.remove.contains_key(name)
-                && let Some(values) = saved.get(name)
-            {
+            let is_unchanged = |values: &[String]| {
+                if field.secret {
+                    blank && !self.remove.contains_key(name)
+                } else {
+                    let is_text = field.kind == FieldKind::List && field.choices.is_empty() && !values.is_empty();
+                    is_text && typed.as_deref().unwrap_or_default() == lines(&values.join("\n"))
+                }
+            };
+            if !left_out && let Some(values) = saved.get(name).filter(|values| is_unchanged(values)) {
                 arguments.set(name, values.to_vec());
             } else if let Some(values) = typed {
                 arguments.set(name, values);
@@ -73,7 +77,7 @@ impl ArgumentsForm {
         let typed = match self.values.get(&field.name) {
             Some(Value::Array(ticked)) => ticked.iter().filter_map(text).collect(),
             Some(value) => match (text(value), field.kind) {
-                (Some(text), FieldKind::List) => text.lines().map(|line| line.trim().to_owned()).collect(),
+                (Some(text), FieldKind::List) => lines(&text),
                 // Browsers send line breaks as two characters.
                 (Some(text), _) => vec![text.replace("\r\n", "\n")],
                 (None, _) => Vec::new(),
@@ -90,6 +94,13 @@ impl ArgumentsForm {
 
         (!typed.is_empty() || self.given.contains_key(&field.name)).then_some(typed)
     }
+}
+
+/// The values of a list. Each has a line, and blank lines don't count.
+fn lines(text: &str) -> Vec<String> {
+    let lines = text.lines().map(|line| line.trim().to_owned());
+
+    lines.filter(|line| !line.is_empty()).collect()
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -111,6 +122,7 @@ pub(crate) fn show(
     command
         .fields(arguments)
         .into_iter()
+        .map(with_its_values)
         .map(|field| Shown {
             empty: offers_empty(&field).then(|| is_empty_text(&field)),
             remove: typed.is_some_and(|typed| typed.remove.contains_key(&field.name)),
@@ -123,6 +135,23 @@ pub(crate) fn show(
             field,
         })
         .collect()
+}
+
+/// A command can take more than it offers: hidden values, older names, capital letters. If such a value is saved, the
+/// field offers it too, or the next person who saves the form would remove it without knowing.
+fn with_its_values(mut field: Field) -> Field {
+    if field.kind == FieldKind::Choice || !field.choices.is_empty() {
+        for value in &field.values {
+            if field.choices.iter().all(|choice| choice.value != *value) {
+                field.choices.push(Choice {
+                    value: value.clone(),
+                    label: value.clone(),
+                });
+            }
+        }
+    }
+
+    field
 }
 
 /// Whether an empty text could mean something else than leaving the field blank.
