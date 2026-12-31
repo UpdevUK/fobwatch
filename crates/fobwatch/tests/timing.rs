@@ -324,6 +324,32 @@ fn finds_a_run_that_is_years_away_and_none_that_never_comes() {
 }
 
 #[test]
+fn ends_with_the_calendar() {
+    let zone = time_zones().into_iter().next_back().unwrap();
+    for timing in [
+        Timing::every_minutes(5),
+        Timing::at([time("08:00")]).on_last_day(),
+        Timing::cron("0 0 1 1 *"),
+        Timing::cron("0 0 30 2 *"),
+    ] {
+        for zone in ["UTC", "Pacific/Kiritimati", &zone] {
+            let plan = timing.plan(zone).unwrap();
+            for years in 0..15 {
+                // Whether there is one doesn't matter that far away, as long as nothing panics.
+                let moment = Timestamp::MAX - (years * 366 * 24).hours();
+                let _ = (
+                    plan.due_at(moment),
+                    plan.next_after(moment),
+                    plan.upcoming(moment).nth(3),
+                );
+            }
+            assert_eq!(plan.next_after(Timestamp::MAX), None);
+            let _ = (plan.due_at(Timestamp::MIN), plan.next_after(Timestamp::MIN));
+        }
+    }
+}
+
+#[test]
 fn refuses_what_it_cannot_read() {
     let noon = || Timing::at([time("12:00")]);
     for (timing, error) in [

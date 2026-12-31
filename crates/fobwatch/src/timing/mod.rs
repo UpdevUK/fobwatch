@@ -158,19 +158,23 @@ impl Timing {
         self.on(Weekday::MONDAY_TO_FRIDAY)
     }
 
-    /// Only on these days of the month. A month without such a day is left out.
+    /// Only on these days of the month. A month without such a day is left out. It replaces days of the week, and does
+    /// nothing for a cron expression.
     #[must_use]
     pub fn on_month_days(self, days: impl IntoIterator<Item = u8>) -> Self {
         self.with_days(|current| current.month().days = days.into_iter().collect())
     }
 
-    /// Also on the last day of the month.
+    /// On the last day of the month, together with the days of [`on_month_days`](Self::on_month_days) if there are any.
+    /// It replaces days of the week, and does nothing for a cron expression.
     #[must_use]
     pub fn on_last_day(self) -> Self {
         self.with_days(|current| current.month().last_day = true)
     }
 
-    /// Also on the last day of the month that is a Monday to Friday.
+    /// On the last day of the month that is a Monday to Friday, together with the days of
+    /// [`on_month_days`](Self::on_month_days) if there are any. It replaces days of the week, and does nothing for a cron
+    /// expression.
     #[must_use]
     pub fn on_last_weekday(self) -> Self {
         self.with_days(|current| current.month().last_weekday = true)

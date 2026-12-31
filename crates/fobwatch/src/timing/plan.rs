@@ -102,6 +102,10 @@ impl Plan {
     pub fn next_after(&self, now: Timestamp) -> Option<Occurrence> {
         let mut from = start_of_minute(now) + MINUTE;
         let horizon = from + HORIZON;
+        // The search for a cron expression looks as far ahead again, and the calendar ends in the year 9999.
+        if horizon + 2 * HORIZON > Timestamp::MAX.as_second() {
+            return None;
+        }
 
         while from <= horizon {
             let mut period = self.period(from)?;

@@ -15,7 +15,8 @@ pub(crate) fn find(name: &str) -> Result<TimeZone, TimingError> {
         .ok_or_else(|| TimingError::Zone(name.to_owned()))
 }
 
-/// The names of all time zones, for a list to choose from: `UTC`, then the others by name.
+/// The names of time zones for a list to choose from: `UTC`, then the others by name. Old names and fixed offsets, such
+/// as `US/Eastern` and `Etc/GMT+5`, aren't in it, but a task can have them too.
 #[must_use]
 pub fn time_zones() -> Vec<String> {
     let mut names: Vec<String> = TimeZoneDatabase::bundled()
