@@ -1,7 +1,7 @@
 use laravel::validation::{InvalidInput, Validate, ValidationError};
 
 use super::TaskSettings;
-use crate::commands::Catalogue;
+use crate::commands::{Arguments, Catalogue};
 use crate::timing;
 
 /// The longest time limit: a year.
@@ -43,20 +43,11 @@ pub(super) async fn settings(mut settings: TaskSettings) -> Result<TaskSettings,
     } else if settings.description.chars().count() > 255 {
         problems.add("description", "Use at most 255 characters.");
     }
-    command(&settings, &mut problems);
+    command(&settings.command, &settings.arguments, &mut problems);
     timing(&mut settings, &mut problems);
-    for (field, value, most) in [
-        ("time_limit_minutes", settings.time_limit_minutes, MOST_MINUTES),
-        ("keep_runs", settings.keep_runs, MOST_RUNS),
-        ("keep_days", settings.keep_days, MOST_DAYS),
-    ] {
-        if value.is_some_and(|value| value == 0 || value > most) {
-            problems.add(
-                field,
-                format!("Enter a whole number from 1 to {most}, or leave it blank."),
-            );
-        }
-    }
+    time_limit(settings.time_limit_minutes, &mut problems);
+    limit("keep_runs", settings.keep_runs, MOST_RUNS, &mut problems);
+    limit("keep_days", settings.keep_days, MOST_DAYS, &mut problems);
     if let Some(phone) = &settings.phone {
         match phone_number(phone) {
             Some(phone) => settings.phone = Some(phone),
@@ -91,19 +82,21 @@ pub(super) async fn settings(mut settings: TaskSettings) -> Result<TaskSettings,
     }
 }
 
-fn command(settings: &TaskSettings, problems: &mut InvalidInput) {
-    if settings.command.is_empty() {
+/// Checks a command and its arguments, and returns the line that people see.
+pub(super) fn command(name: &str, arguments: &Arguments, problems: &mut InvalidInput) -> String {
+    if name.is_empty() {
         problems.add("command", "Choose a command.");
-        return;
+        return String::new();
     }
 
     let catalogue = Catalogue::current();
-    match catalogue.find(&settings.command) {
+    match catalogue.find(name) {
         Err(problem) => {
             problems.add("command", problem.to_string());
+            name.to_owned()
         }
         Ok(command) => {
-            if let Err(found) = command.words(&settings.arguments) {
+            if let Err(found) = command.words(arguments) {
                 for problem in found.iter() {
                     let field = match &problem.argument {
                         Some((name, _)) => format!("arguments.{name}"),
@@ -112,7 +105,21 @@ fn command(settings: &TaskSettings, problems: &mut InvalidInput) {
                     problems.add(field, &problem.message);
                 }
             }
+            command.command_line(arguments)
         }
+    }
+}
+
+pub(super) fn time_limit(minutes: Option<u32>, problems: &mut InvalidInput) {
+    limit("time_limit_minutes", minutes, MOST_MINUTES, problems);
+}
+
+fn limit(field: &str, value: Option<u32>, most: u32, problems: &mut InvalidInput) {
+    if value.is_some_and(|value| value == 0 || value > most) {
+        problems.add(
+            field,
+            format!("Enter a whole number from 1 to {most}, or leave it blank."),
+        );
     }
 }
 

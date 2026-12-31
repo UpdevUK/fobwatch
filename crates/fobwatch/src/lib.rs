@@ -22,5 +22,5 @@ pub use changed_by::ChangedBy;
 pub use commands::Arguments;
 pub use provider::Fobwatch;
 pub use settings::FobwatchConfig;
-pub use tasks::TaskSettings;
+pub use tasks::{OneOff, TaskSettings};
 pub use timing::{Timing, TimingError};
