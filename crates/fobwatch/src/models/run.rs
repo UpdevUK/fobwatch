@@ -33,7 +33,7 @@ pub struct Run {
     pub reason: Option<String>,
     #[serde(skip)]
     pub(crate) active_key: Option<String>,
-    /// The server that ran it.
+    /// The server that ran it, or that couldn't.
     pub server: Option<String>,
     #[serde(skip)]
     pub(crate) owner: Option<String>,
@@ -56,6 +56,9 @@ pub struct Run {
     pub started_at: Option<Timestamp>,
     /// When it ended.
     pub finished_at: Option<Timestamp>,
+    /// When it was taken for lost. Stays if it gets its real result later.
+    #[serde(skip)]
+    pub(crate) lost_at: Option<Timestamp>,
     /// How long the command took.
     pub duration_ms: Option<i64>,
     /// The exit code of the command. None if it didn't end by itself.

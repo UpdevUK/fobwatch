@@ -10,15 +10,15 @@ use laravel::config::database::ConnectionConfig;
 use laravel::console::clap;
 use laravel::db;
 use laravel::event;
-use laravel::notification;
+use laravel::notification::{self, NotificationFake};
 use laravel::testing::MakesConsoleRequests;
 use laravel::time::ToSpan;
 use tokio::sync::watch;
 
 use super::child::{Child, Ending};
-use super::record::{Claimed, Worker, claim};
+use super::record::{Claim, Claimed, Worker, claim, finish, lose};
 use super::tail::Tail;
-use super::{Order, run, sealed};
+use super::{Order, finished, run, sealed};
 use crate::events::{RunFinished, RunStarted};
 use crate::models::{NotifyOn, Run, RunOutput, RunStatus};
 use crate::notifications::RunReport;
@@ -420,6 +420,105 @@ async fn a_late_result_replaces_lost_but_not_the_result_of_others() {
     .await;
 }
 
+/// A task that keeps one run, and tells people when it fails and when it works again.
+async fn say() -> i64 {
+    let settings = TaskSettings {
+        keep_runs: Some(1),
+        email: Some("ops@example.com".into()),
+        notify_on: NotifyOn::FailureAndRecovery,
+        ..TaskSettings::new("Say", "demo:say", Timing::every_minutes(1))
+    };
+
+    tasks::create(settings, "test").await.unwrap().id
+}
+
+/// A run of the task that this process has claimed.
+async fn started(task_id: i64) -> (Run, Claim) {
+    let id = tasks::run_now(task_id, "test").await.unwrap().id;
+    let Claimed::Ours(claim) = claim(id, &worker("one"), None).await.unwrap() else {
+        panic!("the run is free");
+    };
+
+    (Run::find_or_fail(id).await.unwrap(), claim)
+}
+
+async fn runs_with(order: Order, (started, claim): (Run, Claim)) -> RunStatus {
+    let id = started.id;
+    let (_orders, receiver) = watch::channel(order);
+    run(started, claim, receiver, false).await;
+
+    Run::find_or_fail(id).await.unwrap().status
+}
+
+/// What other processes do when they hear nothing of a run.
+async fn is_lost(run: &Run) {
+    let lost = lose(run.id, 1).await.unwrap().unwrap();
+    finished(&lost).await;
+}
+
+fn subjects(notifications: &NotificationFake) -> Vec<String> {
+    let sent = notifications.sent::<RunReport>();
+
+    sent.iter()
+        .map(|sent| sent.mail().unwrap().subject().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn people_hear_once_that_a_task_works_after_a_loss() {
+    let app = application(script());
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        // The lost run was stopped, and so was the next one.
+        for order in [Order::Interrupt, Order::Stop] {
+            let notifications = notification::fake();
+            let task = say().await;
+            assert_eq!(runs_with(Order::Run, started(task).await).await, RunStatus::Succeeded);
+            let lost = started(task).await;
+            is_lost(&lost.0).await;
+            assert_eq!(runs_with(order, lost).await, RunStatus::Stopped);
+            assert_eq!(runs_with(order, started(task).await).await, RunStatus::Stopped);
+            for _ in 0..2 {
+                assert_eq!(runs_with(Order::Run, started(task).await).await, RunStatus::Succeeded);
+            }
+            assert_eq!(
+                subjects(&notifications),
+                ["Say was lost", "Say works again"],
+                "{order:?}"
+            );
+        }
+
+        let ending = Ending {
+            status: RunStatus::Succeeded,
+            reason: None,
+            exit_code: Some(0),
+        };
+        let took = Duration::from_secs(1);
+        let save =
+            async |(run, claim): &(Run, Claim)| finish(run, claim, &ending, took, "", false).await.unwrap().unwrap();
+
+        // Its result had to be saved again, because the answer of the database got lost.
+        let notifications = notification::fake();
+        let task = say().await;
+        let lost = started(task).await;
+        is_lost(&lost.0).await;
+        save(&lost).await;
+        finished(&save(&lost).await).await;
+        assert_eq!(subjects(&notifications), ["Say was lost", "Say works again"]);
+
+        // Its result comes while listeners are still busy with a newer one.
+        let notifications = notification::fake();
+        let task = say().await;
+        let lost = started(task).await;
+        is_lost(&lost.0).await;
+        let newer = save(&started(task).await).await;
+        finished(&save(&lost).await).await;
+        finished(&newer).await;
+        assert_eq!(subjects(&notifications), ["Say was lost", "Say works again"]);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn people_hear_that_a_lost_run_worked() {
     let app = application(script());
@@ -434,28 +533,23 @@ async fn people_hear_that_a_lost_run_worked() {
             // People already know from this one that the task works.
             (Some("succeeded"), 1, false),
         ] {
-            let settings = TaskSettings {
-                email: Some("ops@example.com".into()),
-                notify_on: NotifyOn::FailureAndRecovery,
-                ..TaskSettings::new("Say", "demo:say", Timing::every_minutes(1))
-            };
-            let task_id = tasks::create(settings, "test").await.unwrap().id;
-            let id = tasks::run_now(task_id, "test").await.unwrap().id;
-            let Claimed::Ours(claim) = claim(id, &worker("one"), None).await.unwrap() else {
-                panic!("the run is free");
-            };
-            let started = Run::find_or_fail(id).await.unwrap();
+            let task_id = say().await;
+            let (started, claim) = started(task_id).await;
+            let id = started.id;
             let lost = laravel::now().timestamp() - 5.minutes();
-            db::query!("UPDATE fobwatch_runs SET status = 'lost', finished_at = {lost} WHERE id = {id}")
-                .update()
-                .await
-                .unwrap();
+            db::query!(
+                "UPDATE fobwatch_runs SET status = 'lost', finished_at = {lost}, lost_at = {lost} WHERE id = {id}"
+            )
+            .update()
+            .await
+            .unwrap();
             if let Some(other) = other {
                 let ended = lost + minutes.minutes();
+                let lost = (other == "lost").then_some(ended);
                 db::query!(
                     "INSERT INTO fobwatch_runs
-                         (task_id, kind, command, command_line, status, finished_at, created_at, updated_at)
-                     VALUES ({task_id}, 'manual', 'demo:say', 'demo:say', {other}, {ended}, {ended}, {ended})"
+                         (task_id, kind, command, command_line, status, finished_at, lost_at, created_at, updated_at)
+                     VALUES ({task_id}, 'manual', 'demo:say', 'demo:say', {other}, {ended}, {lost}, {ended}, {ended})"
                 )
                 .insert()
                 .await

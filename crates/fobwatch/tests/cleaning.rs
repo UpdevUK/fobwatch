@@ -49,9 +49,11 @@ async fn add(task_id: Option<i64>, status: &str, hours: i64) {
     let ended = start() - hours.hours();
     // No two runs of a task are due at the same moment.
     let due = ended - Run::query().count().await.unwrap().cast_signed().milliseconds();
+    let lost = (status == "lost").then_some(ended);
     db::query!(
-        "INSERT INTO fobwatch_runs (task_id, kind, command, command_line, status, due_at, finished_at, created_at, updated_at)
-         VALUES ({task_id}, 'scheduled', 'demo:clear', 'demo:clear', {status}, {due}, {ended}, {ended}, {ended})"
+        "INSERT INTO fobwatch_runs
+             (task_id, kind, command, command_line, status, due_at, finished_at, lost_at, created_at, updated_at)
+         VALUES ({task_id}, 'scheduled', 'demo:clear', 'demo:clear', {status}, {due}, {ended}, {lost}, {ended}, {ended})"
     )
     .insert()
     .await

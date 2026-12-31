@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use laravel::time::Timestamp;
 use tokio::sync::{Notify, watch};
 
 use self::child::{Child, Ending};
@@ -138,9 +137,9 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
     };
 
     let (output, truncated) = tail.lock().unwrap_or_else(PoisonError::into_inner).text();
-    let finished = loop {
+    let saved = loop {
         match record::finish(&run, &claim, &ending, duration, &output, truncated).await {
-            Ok(finished) => break finished,
+            Ok(run) => break run,
             Err(error) => {
                 laravel::report(error);
                 if began.elapsed() > duration + keep_trying {
@@ -151,19 +150,15 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
         }
     };
     // Without a row, the task was deleted while the command ran.
-    if let Some(finished) = finished {
-        follow_up(&finished.run, finished.lost_at).await;
+    if let Some(run) = saved {
+        finished(&run).await;
     }
 }
 
 /// Does what follows when a run is over, whatever its result. A failure here doesn't change the result.
 pub(crate) async fn finished(run: &Run) {
-    follow_up(run, None).await;
-}
-
-async fn follow_up(run: &Run, lost_at: Option<Timestamp>) {
     tell(panics::catch(RunFinished::new(run).dispatch()).await);
-    notifications::send(run, lost_at).await;
+    notifications::send(run).await;
     if let Err(error) = cleaning::after(run).await {
         laravel::report(error);
     }

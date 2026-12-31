@@ -4,7 +4,7 @@ use laravel::db;
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::FobwatchConfig;
-use crate::models::RunStatus::{Lost, Running, Skipped, Stopped, Waiting};
+use crate::models::RunStatus::{Running, Skipped, Stopped, Waiting};
 use crate::models::{Run, Task};
 
 /// The row of a planned run proves that this minute had its run. A server whose clock is late can still ask for it, so it
@@ -41,7 +41,7 @@ pub(crate) async fn after(run: &Run) -> laravel::Result<()> {
         None => (None, None),
     };
     let (kept_skipped, kept_skipped_id) = nth_newest(task_id, KEEP_SKIPPED, true).await?.unzip();
-    let (waiting, running, skipped, lost, stopped) = (Waiting, Running, Skipped, Lost, Stopped);
+    let (waiting, running, skipped, stopped) = (Waiting, Running, Skipped, Stopped);
     // A later run is compared with the last result, to tell people that the task works again.
     let mut never: Vec<i64> = if task.every_server {
         db::query!(
@@ -69,7 +69,7 @@ pub(crate) async fn after(run: &Run) -> laravel::Result<()> {
         let ids: Vec<i64> = db::query!(
             "SELECT id FROM fobwatch_runs
              WHERE task_id = {task_id} AND status NOT IN ({waiting}, {running}) AND (due_at IS NULL OR due_at < {proof})
-               AND id NOT IN ({...never}) AND (status <> {lost} OR finished_at < {long_lost})
+               AND id NOT IN ({...never}) AND (lost_at IS NULL OR lost_at < {long_lost})
                AND (finished_at < {oldest}
                  OR (status <> {skipped} AND (finished_at < {kept} OR (finished_at = {kept} AND id < {kept_id})))
                  OR (status = {skipped}
