@@ -20,7 +20,7 @@ The filter **Didn't work** finds the runs that failed, took too long, couldn't s
 | Skipped | It didn't start, because an earlier run was still running or waiting, the task was switched off or paused in the meantime, or no slot became free in time |
 | Lost | The server that ran it hasn't answered for 45 seconds |
 
-If the server of a lost run comes back, the run gets its real result.
+If the server of a lost run comes back, the run gets its real result. Lost runs stay in the history for at least a day, so there is time for that.
 
 ## Output
 
@@ -52,6 +52,8 @@ These one-off runs are deleted after 90 days. `FOBWATCH_KEEP_ONE_OFF_DAYS` chang
 
 **Stop run** sends the command `SIGTERM`. If it's still running after 10 seconds, it's killed. A command that needs to clean up can handle the signal with `console.trap_shutdown()`.
 
+Programs that the command has started, such as `pg_dump`, get the same signal and the same 10 seconds. The time limit stops a run in the same way.
+
 ## Overlapping runs
 
 By default, a scheduled run starts even if the previous one is still running. For commands where that causes problems, such as a backup or an import, tick **Never run it twice at the same time**. A run that would overlap is then skipped, and the history says why.
@@ -68,7 +70,7 @@ If a task is due again while its previous scheduled run is still waiting, the ne
 
 ## How long runs are kept
 
-Each task keeps its last 100 runs with their output. You can change the number, set a number of days, or do both, in which case a run is deleted as soon as it exceeds either limit. Scheduled runs stay for at least an hour, so a task that runs every minute and keeps 10 runs still shows about 60.
+Each task keeps its last 100 runs with their output. You can change the number, set a number of days, or do both, in which case a run is deleted as soon as it exceeds either limit. Scheduled runs stay for at least an hour, so a task that runs every minute and keeps 10 runs still shows about 60. The last result of a task stays too, however old it is.
 
 Old runs are deleted after each run of the task. The last 20 skipped runs are kept separately, so they don't push out real results.
 

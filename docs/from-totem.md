@@ -19,7 +19,7 @@ This page compares Fobwatch with version 13.6 of [Laravel Totem](https://github.
 | Execute | Run now |
 | Run once | Run a command, in the history |
 | Pause All | Pause all tasks |
-| `totem:pause`, `totem:resume` | `fobwatch:pause`, `fobwatch:resume`. `--until` needs a full date and time, while Totem also accepts `+30 minutes` or `09:00` |
+| `totem:pause`, `totem:resume` | `fobwatch:pause`, `fobwatch:resume`. `--until` takes a full date and time or a time from now such as `+30 minutes`. Totem also accepts `09:00` |
 | `schedule:list` | `fobwatch:list` |
 | `totem:assets` | None. There is nothing to publish |
 | `Creating`, `Updating` | `TaskSaving` |
@@ -84,6 +84,7 @@ The results of earlier runs stay in Totem's tables. Fobwatch starts with an empt
 - No command can be scheduled until you allow it. In Totem, all of them can be, unless `command_filter` excludes them.
 - The list of allowed commands applies to every run, so a task whose command is no longer allowed can't start. In Totem, `command_filter` only affects the list in the form and **Run once**.
 - `*` is the only wildcard. `?` and `[abc]` from `fnmatch` don't work. Hidden commands must be allowed by their full names.
+- An option with an empty value, such as `--prefix=''` in Totem's parameters, is the tick **Use an empty value** below its field. The tick is there if the option has a default. Without one, a blank field leaves the option out.
 - A command with an option that takes several values at a time can't be scheduled. Neither can `serve`, `schedule:*` and a few others. `queue:work` must be allowed by its full name and needs `--stop-when-empty` or `--max-time`. [Access](access.md#commands) has all the rules.
 - **Run now** and **Run a command** leave the start to the scheduler, which takes a few seconds. If no scheduler is running, the run is skipped after 10 minutes. In Totem, both run inside the web request.
 

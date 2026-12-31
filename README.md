@@ -21,7 +21,7 @@ Add the package to an application that has a database:
 cargo add fobwatch
 ```
 
-The first version isn't on crates.io yet. Until then, add it from here with `cargo add fobwatch --git https://github.com/UpdevUK/fobwatch`.
+To use the version in this repository, which may be ahead of crates.io, run `cargo add fobwatch --git https://github.com/UpdevUK/fobwatch`.
 
 Register it in `src/app.rs` with the commands that people can schedule. `*` is a wildcard for any characters:
 

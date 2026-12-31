@@ -57,6 +57,8 @@ The comments become help texts. A `bool` becomes a checkbox, an enum becomes a d
 
 The **Description** is the name that everybody will see, so "Send the weekly sales report" is more useful than the name of the command. **More output** is on every form. It stands for `-v`, and 1, 2 or 3 gives `-v`, `-vv` or `-vvv`.
 
+A blank field leaves the option out, so the command uses its default. If the option is a text with a default, you can pass an empty text by ticking **Use an empty value** below the field.
+
 Arguments with a word such as `token` or `password` in their name are secrets. They are stored encrypted, and the pages never show them again once they are saved. [Access](access.md#secrets) has the full list of words.
 
 ## Set the schedule
@@ -91,5 +93,7 @@ A command that takes longer than an hour needs a higher limit, or none. [Runs](r
 Scheduled runs are added to the same list. After a few weeks, the page of a task looks like this:
 
 ![The page of a task, with a chart of its last run times, its runs and its settings](images/task.png)
+
+**Edit** opens the same form again. If somebody else has saved the task since you opened it, your changes aren't saved at first and the form says so. Save again to replace the other person's settings, or reload the page to see them.
 
 If you have only just started `schedule:work`, the first run waits for the next full minute. If a run stays at "Waiting" for longer than that, see [troubleshooting](troubleshooting.md#a-run-stays-at-waiting).

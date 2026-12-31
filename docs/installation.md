@@ -10,7 +10,7 @@ The commands in this guide use the `laravel` CLI. If you don't have it, use `car
 cargo add fobwatch
 ```
 
-The first version isn't on crates.io yet. Until then:
+Or use the version in the repository, which may be ahead of crates.io:
 
 ```sh
 cargo add fobwatch --git https://github.com/UpdevUK/fobwatch

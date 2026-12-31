@@ -29,7 +29,7 @@ The history isn't in it either. You can keep the file in version control, but it
 - Tasks that aren't in the file don't change. An import never deletes anything.
 - If a secret is missing, the preview has a field for it. An existing task keeps the value it has. A new task can't be imported without the value if its command needs it. If the command doesn't, the task is imported but stays off.
 
-The import saves all the ticked tasks or none of them. If somebody changes a task while you're reading the preview, you get a new preview before anything is saved.
+The import saves all the ticked tasks or none of them. If somebody changes a task while you're reading the preview, you get a new preview before anything is saved. The command does the same and asks again.
 
 From the command line:
 

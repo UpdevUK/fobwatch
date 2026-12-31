@@ -87,7 +87,7 @@ Some commands have their own rules:
 
 - Commands that are hidden from `list` aren't matched by a pattern. Allow them by their full name.
 - `queue:work` needs its full name too. Its task must set `stop_when_empty` or `max_time`, because the command would never end otherwise.
-- `serve`, `reverb:start`, `list`, `help`, `schedule:*` and Fobwatch's own commands can't be allowed.
+- `serve`, `reverb:start`, `list`, `help`, `schedule:*` and Fobwatch's own commands can't be allowed, whatever the patterns say.
 - Commands with subcommands can't be scheduled, and neither can commands with an option that takes several values at a time, such as `--range 1 5`.
 
 If you stop allowing a command, its tasks stay but no longer start. Each attempt is in the history, with the reason.
