@@ -21,6 +21,9 @@ pub struct ArgumentsForm {
     /// The ticks for giving a text that is empty, which a blank field alone can't say.
     #[serde(default)]
     empty: BTreeMap<String, Value>,
+    /// The ticks for keeping saved values that lose their first or last characters on the way.
+    #[serde(default)]
+    exact: BTreeMap<String, Value>,
     /// The ticks for removing a saved secret.
     #[serde(default)]
     remove: BTreeMap<String, Value>,
@@ -41,35 +44,50 @@ pub(crate) struct Shown {
     remove: bool,
     /// Whether the field offers to give an empty text. None if there is no reason to.
     empty: Option<bool>,
+    /// Whether the saved values stay as they are, with the spaces and blank lines around them. None if there are none.
+    exact: Option<bool>,
 }
 
 impl ArgumentsForm {
-    /// Reads the fields of a command. What a field can't show stays as it is saved, unless somebody changes the field: a
-    /// secret, and a list with a value that is empty or has several lines.
+    /// Reads the fields of a command. A value that nobody has changed stays exactly as it is saved, also if its field can't
+    /// show or send all of it.
     pub(crate) fn read(&self, command: &AllowedCommand<'_>, saved: &Arguments) -> Arguments {
         let mut arguments = Arguments::new();
         for field in command.fields(&Arguments::new()) {
             let name = field.name.as_str();
             let typed = self.read_field(&field);
-            let blank = typed.as_ref().is_none_or(Vec::is_empty);
             // An option with a tick is only given with the tick.
             let left_out = field.value_optional && typed.is_none();
-            let is_unchanged = |values: &[String]| {
-                if field.secret {
-                    blank && !self.remove.contains_key(name)
-                } else {
-                    let is_text = field.kind == FieldKind::List && field.choices.is_empty() && !values.is_empty();
-                    is_text && typed.as_deref().unwrap_or_default() == lines(&values.join("\n"))
+            let values = match saved.get(name) {
+                Some(saved) if !left_out && self.keeps(&field, saved) => Some(saved.to_vec()),
+                Some(saved) if !field.secret && !field.choices.is_empty() => {
+                    typed.map(|ticked| in_saved_order(saved, ticked))
                 }
+                _ => typed,
             };
-            if !left_out && let Some(values) = saved.get(name).filter(|values| is_unchanged(values)) {
-                arguments.set(name, values.to_vec());
-            } else if let Some(values) = typed {
+            if let Some(values) = values {
                 arguments.set(name, values);
             }
         }
 
         arguments
+    }
+
+    /// Whether the field was sent back as the page showed it, so that the saved values stay.
+    fn keeps(&self, field: &Field, saved: &[String]) -> bool {
+        let name = &field.name;
+        let sent = self.values.get(name).and_then(text).unwrap_or_default();
+        if field.secret {
+            return as_sent(&sent).is_empty() && !self.remove.contains_key(name);
+        }
+        // Another tick says whether a text is empty.
+        if !is_text(field) || is_empty_text(field.kind, saved) || (sent.is_empty() && self.empty.contains_key(name)) {
+            return false;
+        }
+
+        !saved.is_empty()
+            && as_sent(&sent) == as_sent(&saved.join("\n"))
+            && (!loses_its_ends(field.kind, saved) || self.exact.contains_key(name))
     }
 
     /// The values of an argument, or `None` if it isn't given.
@@ -122,12 +140,22 @@ pub(crate) fn show(
     command
         .fields(arguments)
         .into_iter()
-        .map(with_its_values)
-        .map(|field| Shown {
-            empty: offers_empty(&field).then(|| is_empty_text(&field)),
+        .map(|field| {
+            let saved = saved.get(&field.name).unwrap_or_default();
+            (with_its_values(field, saved), saved)
+        })
+        .map(|(field, saved)| Shown {
+            empty: offers_empty(&field).then(|| is_empty_text(field.kind, &field.values)),
+            exact: (is_text(&field) && loses_its_ends(field.kind, saved))
+                .then(|| typed.is_none_or(|typed| typed.exact.contains_key(&field.name))),
             remove: typed.is_some_and(|typed| typed.remove.contains_key(&field.name)),
-            text: field.values.join("\n"),
-            saved: field.secret && saved.get(&field.name).is_some_and(|values| !values.is_empty()),
+            // A flag that is given without a number is given once.
+            text: if field.kind == FieldKind::Count && field.given && field.values.is_empty() {
+                "1".to_owned()
+            } else {
+                field.values.join("\n")
+            },
+            saved: field.secret && !saved.is_empty(),
             again: field.secret
                 && typed
                     .and_then(|typed| typed.read_field(&field))
@@ -139,9 +167,9 @@ pub(crate) fn show(
 
 /// A command can take more than it offers: hidden values, older names, capital letters. If such a value is saved, the
 /// field offers it too, or the next person who saves the form would remove it without knowing.
-fn with_its_values(mut field: Field) -> Field {
-    if field.kind == FieldKind::Choice || !field.choices.is_empty() {
-        for value in &field.values {
+fn with_its_values(mut field: Field, saved: &[String]) -> Field {
+    if !field.secret && (field.kind == FieldKind::Choice || !field.choices.is_empty()) {
+        for value in saved.iter().chain(&field.values) {
             if field.choices.iter().all(|choice| choice.value != *value) {
                 field.choices.push(Choice {
                     value: value.clone(),
@@ -156,9 +184,38 @@ fn with_its_values(mut field: Field) -> Field {
 
 /// Whether an empty text could mean something else than leaving the field blank.
 fn offers_empty(field: &Field) -> bool {
-    field.kind == FieldKind::Text && !field.secret && (field.default.is_some() || is_empty_text(field))
+    let is_empty = is_empty_text(field.kind, &field.values);
+
+    field.kind == FieldKind::Text && !field.secret && (field.default.is_some() || is_empty)
 }
 
-fn is_empty_text(field: &Field) -> bool {
-    field.values.len() == 1 && field.values[0].is_empty()
+fn is_empty_text(kind: FieldKind, values: &[String]) -> bool {
+    kind == FieldKind::Text && values.len() == 1 && values[0].is_empty()
+}
+
+/// Whether people type the values, and see them.
+fn is_text(field: &Field) -> bool {
+    !field.secret && field.choices.is_empty() && matches!(field.kind, FieldKind::Text | FieldKind::List)
+}
+
+/// What arrives of a text that nobody has changed. Browsers send each line break as two characters, and the framework
+/// cuts white space off both ends.
+fn as_sent(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n").trim().to_owned()
+}
+
+/// Whether these values arrive without their first or last characters, or not at all. Then only a tick can tell whether
+/// somebody wants to keep them.
+fn loses_its_ends(kind: FieldKind, values: &[String]) -> bool {
+    let text = values.join("\n");
+
+    text != text.trim() || (kind == FieldKind::List && !values.is_empty() && text.is_empty())
+}
+
+/// The ticked choices. The ones that were saved stay in their order and number, which can matter to the command.
+fn in_saved_order(saved: &[String], ticked: Vec<String>) -> Vec<String> {
+    let kept = saved.iter().filter(|value| ticked.contains(value)).cloned();
+    let new = ticked.iter().filter(|value| !saved.contains(value)).cloned();
+
+    kept.chain(new).collect()
 }

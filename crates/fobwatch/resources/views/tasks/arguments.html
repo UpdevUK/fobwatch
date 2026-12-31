@@ -27,7 +27,7 @@
         <option value="{{ choice.value }}"{% if choice.value in field["values"] %} selected{% endif %}>{{ choice.label }}</option>
         {% endfor %}
     </select>
-    {% elif field.kind == "list" or "\n" in field.text %}
+    {% elif field.kind == "list" or "\n" in field.text or "\r" in field.text %}
     <textarea id="{{ id }}" name="{{ name }}" rows="3"{% if problem %} aria-invalid="true"{% endif %}{% if hints %} aria-describedby="{{ hints }}"{% endif %}>{# Browsers drop the first line break. #}
 {{ field.text }}</textarea>
     {% else %}
@@ -40,7 +40,7 @@
     {% if field.help or field.default or field.secret or field.kind == "list" %}
     <div class="help" id="{{ id }}-help">
         {% if field.help %}<p>{{ field.help }}</p>{% endif %}
-        {% if field.kind == "list" and not field.choices %}<p>{{ __("Write one value per line.") }}</p>{% endif %}
+        {% if field.kind == "list" and not field.choices %}<p>{{ __("Write one value per line. Blank lines don't count.") }}</p>{% endif %}
         {% if field.default %}<p>{{ __("If you leave it blank, the command uses :value.", value=field.default) }}</p>{% endif %}
         {% if field.secret %}
         <p>{% if field.again %}{{ __("Enter it again. For security, it isn't sent back to this page.") }}
@@ -51,6 +51,9 @@
     {% endif %}
     {% if field.empty is not none %}
     <label class="choice"><input type="checkbox" name="arguments[empty][{{ field.name }}]"{% if field.empty %} checked{% endif %}> {{ __("Use an empty value") }}<span class="unseen">: {{ field.label }}</span></label>
+    {% endif %}
+    {% if field.exact is not none %}
+    <label class="choice"><input type="checkbox" name="arguments[exact][{{ field.name }}]"{% if field.exact %} checked{% endif %}> {{ __("Keep the saved values, with their blank lines and spaces") if field.kind == "list" else __("Keep the saved value, with the spaces at its start and end") }}<span class="unseen">: {{ field.label }}</span></label>
     {% endif %}
     {% if field.saved %}
     <label class="choice"><input type="checkbox" name="arguments[remove][{{ field.name }}]"{% if field.remove %} checked{% endif %}> {{ __("Remove the saved value") }}<span class="unseen">: {{ field.label }}</span></label>

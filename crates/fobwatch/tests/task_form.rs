@@ -25,7 +25,11 @@ support::on_each_database! {
     keeps_a_secret_that_an_option_can_do_without
     keeps_a_text_that_is_empty
     keeps_values_that_it_does_not_offer
+    offers_a_saved_value_again_after_a_mistake
+    keeps_the_order_of_ticked_choices
     keeps_a_list_that_lines_cannot_show
+    keeps_the_spaces_around_a_text
+    shows_a_flag_that_can_be_repeated
     says_when_somebody_else_was_quicker
     shows_what_is_saved
     changes_a_task
@@ -428,36 +432,163 @@ async fn keeps_values_that_it_does_not_offer(app: Application) -> laravel::Resul
     Ok(())
 }
 
-async fn keeps_a_list_that_lines_cannot_show(app: Application) -> laravel::Result<()> {
-    let arguments = Arguments::new()
-        .with("line", "")
-        .with("line", "Orders\nof the week")
-        .with("line", " total");
-    let (id, address) = export(arguments.clone()).await?;
-    let lines = |typed| {
-        with(&[
-            ("command", "demo:export"),
-            ("arguments[values][format]", ""),
-            ("arguments[values][line]", typed),
-        ])
-    };
-    // Browsers leave out the line break after the start of the field.
-    app.get(&address)
-        .await
-        .assert_see_html(">\n\nOrders\nof the week\n total</textarea>");
-    let shown = "\r\nOrders\r\nof the week\r\n total";
-    app.post(&address).form(lines(shown)).await.assert_redirect();
-    assert_eq!(Task::find_or_fail(id).await?.arguments()?, arguments);
+/// What the form of a task for `demo:export` sends back.
+fn export_form(changes: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    let mut fields = with(&[
+        ("command", "demo:export"),
+        ("arguments[values][format]", ""),
+        ("arguments[values][line]", ""),
+        ("arguments[values][verbose]", ""),
+    ]);
+    fields.retain(|(name, _)| changes.iter().all(|(changed, _)| name != changed));
+    fields.extend(changes);
 
-    // Whoever changes it gets what they typed.
+    fields
+}
+
+async fn offers_a_saved_value_again_after_a_mistake(app: Application) -> laravel::Result<()> {
+    let (_, address) = export(Arguments::new().with("format", "xml").with("also", "xml")).await?;
     app.post(&address)
-        .form(lines("Orders\r\nof the month"))
+        .form(export_form(&[
+            ("arguments[values][format]", "csv"),
+            ("description", ""),
+        ]))
+        .await
+        .assert_unprocessable()
+        .assert_see_html(r#"<option value="csv" selected>"#)
+        .assert_see_html(r#"<option value="xml">xml</option>"#)
+        .assert_see_html(r#"value="xml"> xml"#);
+
+    Ok(())
+}
+
+async fn keeps_the_order_of_ticked_choices(app: Application) -> laravel::Result<()> {
+    let also = |values: &[&str]| {
+        values
+            .iter()
+            .fold(Arguments::new(), |all, value| all.with("also", value))
+    };
+    // A browser sends the ticks in the order of the page.
+    for (saved, ticked, left) in [
+        (&["excel", "csv"][..], &["csv", "excel"][..], &["excel", "csv"][..]),
+        (&["csv", "csv"], &["csv"], &["csv", "csv"]),
+        (&["xml", "excel", "csv"], &["csv", "xml"], &["xml", "csv"]),
+        (&["excel"], &["csv", "excel"], &["excel", "csv"]),
+    ] {
+        let (id, address) = export(also(saved)).await?;
+        let ticks: Vec<_> = ticked
+            .iter()
+            .map(|value| ("arguments[values][also][]", *value))
+            .collect();
+        app.post(&address).form(export_form(&ticks)).await.assert_redirect();
+        assert_eq!(Task::find_or_fail(id).await?.arguments()?, also(left), "{saved:?}");
+    }
+
+    Ok(())
+}
+
+async fn keeps_a_list_that_lines_cannot_show(app: Application) -> laravel::Result<()> {
+    let line = |values: &[&str]| {
+        values
+            .iter()
+            .fold(Arguments::new(), |all, value| all.with("line", value))
+    };
+    // What is saved, whether the form asks about its ends, what comes back, and what is saved then with and without that
+    // tick.
+    for (saved, asks, sent, ticked, unticked) in [
+        (
+            &["a", "", "b\nc", "  d"][..],
+            false,
+            "a\r\n\r\nb\r\nc\r\n  d",
+            &["a", "", "b\nc", "  d"][..],
+            None,
+        ),
+        (&["a", "", "b"], false, "a\r\nb", &["a", "b"], None),
+        (&["a", "  b"], false, "a\r\nb", &["a", "b"], None),
+        (&["a\r\nb", "c"], false, "a\r\nb\r\nc", &["a\r\nb", "c"], None),
+        (&["", "a"], true, "\r\na", &["", "a"], Some(&["a"][..])),
+        (&["", "a"], true, "b", &["b"], Some(&["b"])),
+        (&["a", " "], true, "a\r\n ", &["a", " "], Some(&["a"])),
+        (&[""], true, "", &[""], Some(&[])),
+        (&["", ""], true, "\r\n", &["", ""], Some(&[])),
+    ] {
+        for (tick, left) in [(true, Some(ticked)), (false, unticked)] {
+            let Some(left) = left else { continue };
+            let (id, address) = export(line(saved)).await?;
+            app.get(&address)
+                .await
+                .assert_view_has("fields.2.exact", asks.then_some(true));
+            let mut fields = export_form(&[("arguments[values][line]", sent)]);
+            if tick && asks {
+                fields.push(("arguments[exact][line]", "on"));
+            }
+            app.post(&address).form(fields).await.assert_redirect();
+            let case = format!("{saved:?}, {sent:?}, {tick}");
+            assert_eq!(Task::find_or_fail(id).await?.arguments()?, line(left), "{case}");
+        }
+    }
+
+    // Browsers leave out the line break after the start of the field.
+    let (_, address) = export(line(&["", "a"])).await?;
+    app.get(&address).await.assert_see_html(">\n\na</textarea>");
+    // The tick is still there after a mistake, as somebody left it.
+    app.post(&address)
+        .form(export_form(&[("arguments[values][line]", "a"), ("description", "")]))
+        .await
+        .assert_unprocessable()
+        .assert_view_has("fields.2.exact", false);
+
+    Ok(())
+}
+
+async fn keeps_the_spaces_around_a_text(app: Application) -> laravel::Result<()> {
+    let prefix = |value: &str| Arguments::new().with("prefix", value);
+    for (saved, sent, unticked) in [
+        ("\t", "\t", Arguments::new()),
+        ("  a ", "  a ", prefix("a")),
+        ("a\n", "a\r\n", prefix("a")),
+    ] {
+        for (tick, left) in [(true, prefix(saved)), (false, unticked)] {
+            let (id, address) = backup(prefix(saved)).await?;
+            app.get(&address).await.assert_view_has("fields.0.exact", true);
+            let mut fields = backup_form(&[("arguments[values][prefix]", sent)]);
+            if tick {
+                fields.push(("arguments[exact][prefix]", "on"));
+            }
+            app.post(&address).form(fields).await.assert_redirect();
+            assert_eq!(Task::find_or_fail(id).await?.arguments()?, left, "{saved:?}, {tick}");
+        }
+    }
+
+    // What somebody types or ticks beside it wins.
+    let (id, address) = backup(prefix("\t")).await?;
+    let exact = ("arguments[exact][prefix]", "on");
+    app.post(&address)
+        .form(backup_form(&[exact, ("arguments[empty][prefix]", "on")]))
         .await
         .assert_redirect();
-    let typed = Arguments::new().with("line", "Orders").with("line", "of the month");
-    assert_eq!(Task::find_or_fail(id).await?.arguments()?, typed);
-    app.post(&address).form(lines("")).await.assert_redirect();
-    assert_eq!(Task::find_or_fail(id).await?.arguments()?, Arguments::new());
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, prefix(""));
+    let (id, address) = backup(prefix("\t")).await?;
+    let mut fields = backup_form(&[exact]);
+    fields.retain(|(name, _)| *name != "arguments[values][prefix]");
+    fields.push(("arguments[values][prefix]", ";"));
+    app.post(&address).form(fields).await.assert_redirect();
+    assert_eq!(Task::find_or_fail(id).await?.arguments()?, prefix(";"));
+
+    Ok(())
+}
+
+async fn shows_a_flag_that_can_be_repeated(app: Application) -> laravel::Result<()> {
+    let (id, address) = export(Arguments::new().flag("verbose")).await?;
+    app.get(&address).await.assert_view_has("fields.3.text", "1");
+    app.post(&address)
+        .form(export_form(&[("arguments[values][verbose]", "1")]))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        Task::find_or_fail(id).await?.arguments()?,
+        Arguments::new().with("verbose", 1)
+    );
 
     Ok(())
 }

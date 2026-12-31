@@ -55,7 +55,7 @@
             {% endif %}
             <div id="{{ id }}-help">
                 {% for problem in wrong %}<p class="problem">{{ __(problem.message) }}</p>{% endfor %}
-                {% if value.list %}<p class="help">{{ __("Write one value per line.") }}</p>{% endif %}
+                {% if value.list %}<p class="help">{{ __("Write one value per line. Blank lines don't count.") }}</p>{% endif %}
                 {% if line.again %}<p class="help">{{ __("Enter it again. For security, it isn't sent back to this page.") }}</p>{% endif %}
             </div>
         </div>
