@@ -18,6 +18,7 @@ support::on_each_database! {
     never_deletes_what_is_active_or_new
     keeps_a_result_that_took_long
     keeps_a_lost_run_for_a_day
+    keeps_a_loss_until_a_result_follows
     keeps_the_last_result_when_newer_runs_were_stopped
     keeps_the_last_result_of_each_server
     deletes_many_at_once
@@ -137,6 +138,40 @@ async fn keeps_a_lost_run_for_a_day(app: Application) -> laravel::Result<()> {
     let runs = [("lost", 25), ("lost", 23), ("succeeded", 5), ("succeeded", 4)];
     let id = task(&app, Some(1), None, &runs).await;
     assert_eq!(left_after_a_run(&app, id).await, [2, 5]);
+
+    Ok(())
+}
+
+async fn keeps_a_loss_until_a_result_follows(app: Application) -> laravel::Result<()> {
+    for every_server in [false, true] {
+        let runs = [("stopped", 50), ("succeeded", 40), ("stopped", 30), ("stopped", 4)];
+        let id = task(&app, Some(1), None, &runs).await;
+        let ids = Run::query()
+            .filter(Run::task_id.eq(id))
+            .order_by(Run::id)
+            .pluck(Run::id)
+            .await?;
+        // The first and the third one were lost before somebody stopped them.
+        let (first, third) = (ids[0], ids[2]);
+        db::query!("UPDATE fobwatch_tasks SET every_server = {every_server} WHERE id = {id}")
+            .update()
+            .await?;
+        db::query!(
+            "UPDATE fobwatch_runs
+             SET server = 'one', lost_at = CASE WHEN id IN ({first}, {third}) THEN finished_at END
+             WHERE task_id = {id}"
+        )
+        .update()
+        .await?;
+        let run = tasks::run_now(id, "test").await?;
+        tasks::stop_run(run.id, "test").await?;
+        let left: Vec<i64> = Run::query()
+            .filter(Run::task_id.eq(id))
+            .order_by(Run::id)
+            .pluck(Run::id)
+            .await?;
+        assert_eq!(left, [ids[1], third, run.id], "{every_server}");
+    }
 
     Ok(())
 }

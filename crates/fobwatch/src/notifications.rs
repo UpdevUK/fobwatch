@@ -269,7 +269,7 @@ async fn works_again(task: &Task, run: &Run) -> laravel::Result<bool> {
 
     Ok(match (before, lost) {
         (Some(before), _) if before.status.is_failure() => true,
-        (Some(before), Some(lost)) => lost.lost_at >= before.finished_at,
+        (Some(before), Some(lost)) => lost.id != before.id && lost.lost_at >= before.finished_at,
         (None, Some(_)) => true,
         (_, None) => false,
     })

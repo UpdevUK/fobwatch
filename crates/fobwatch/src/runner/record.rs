@@ -123,6 +123,7 @@ pub(super) async fn finish(
             "UPDATE fobwatch_runs
              SET status = {status}, reason = {reason}, exit_code = {exit_code}, duration_ms = {duration},
                  started_at = CASE WHEN {never_started} THEN NULL ELSE started_at END,
+                 lost_at = CASE WHEN lost_at > {now} THEN {now} ELSE lost_at END,
                  finished_at = {now}, updated_at = {now}, active_key = NULL, arguments = NULL
              WHERE id = {id} AND claim = {claim} AND status = {from}"
         )
@@ -199,7 +200,12 @@ pub(crate) async fn lose(run_id: i64, beats: i64) -> laravel::Result<Option<Run>
     .await?;
 
     if changed == 0 {
-        Ok(None)
+        // The framework repeats a write whose answer got lost. Then the first one has done it.
+        Run::query()
+            .filter(Run::id.eq(run_id))
+            .filter(Run::lost_at.eq(now))
+            .first()
+            .await
     } else {
         Run::find(run_id).await
     }

@@ -63,6 +63,19 @@ pub(crate) async fn after(run: &Run) -> laravel::Result<()> {
         .select_as()
         .await?
     };
+    // The same for a loss that no result has followed. The lost run may have ended as stopped.
+    let every_server = task.every_server;
+    let losses: Vec<i64> = db::query!(
+        "SELECT lost.id FROM fobwatch_runs AS lost
+         WHERE lost.task_id = {task_id} AND lost.lost_at IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM fobwatch_runs AS result
+             WHERE result.task_id = {task_id} AND result.status NOT IN ({waiting}, {running}, {skipped}, {stopped})
+               AND result.finished_at > lost.lost_at AND (result.server = lost.server OR NOT {every_server}))"
+    )
+    .select_as()
+    .await?;
+    never.extend(losses);
     never.push(run.id);
 
     for _ in 0..BATCHES {

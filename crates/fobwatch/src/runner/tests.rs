@@ -506,6 +506,18 @@ async fn people_hear_once_that_a_task_works_after_a_loss() {
         finished(&save(&lost).await).await;
         assert_eq!(subjects(&notifications), ["Say was lost", "Say works again"]);
 
+        // The answer to the loss itself got lost, so the framework sent the same write again. A later one is not the same.
+        let notifications = notification::fake();
+        let task = say().await;
+        let (run, claim) = started(task).await;
+        app.freeze_time();
+        assert!(lose(run.id, 1).await.unwrap().is_some());
+        is_lost(&run).await;
+        app.travel(1.second());
+        assert!(lose(run.id, 1).await.unwrap().is_none());
+        finished(&save(&(run, claim)).await).await;
+        assert_eq!(subjects(&notifications), ["Say was lost", "Say works again"]);
+
         // Its result comes while listeners are still busy with a newer one.
         let notifications = notification::fake();
         let task = say().await;
@@ -515,6 +527,55 @@ async fn people_hear_once_that_a_task_works_after_a_loss() {
         finished(&save(&lost).await).await;
         finished(&newer).await;
         assert_eq!(subjects(&notifications), ["Say was lost", "Say works again"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn people_hear_of_a_recovery_more_than_a_day_after_a_loss() {
+    let app = application(script());
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        let notifications = notification::fake();
+        let task = say().await;
+        let lost = started(task).await;
+        is_lost(&lost.0).await;
+        assert_eq!(runs_with(Order::Stop, lost).await, RunStatus::Stopped);
+        for order in [Order::Stop, Order::Run, Order::Run] {
+            app.travel(25.hours());
+            runs_with(order, started(task).await).await;
+        }
+        assert_eq!(subjects(&notifications), ["Say was lost", "Say works again"]);
+        // The task keeps one run, and the loss is no longer needed.
+        assert_eq!(Run::query().count().await.unwrap(), 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn people_hear_once_of_a_recovery_if_the_clock_of_a_server_is_late() {
+    let app = application(script());
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        for (order, heard) in [(Order::Run, 2), (Order::Stop, 1)] {
+            let notifications = notification::fake();
+            let task = say().await;
+            let lost = started(task).await;
+            is_lost(&lost.0).await;
+            // Another server has recorded the loss. The clock of this one is three minutes behind.
+            app.travel(-3.minutes());
+            runs_with(order, lost).await;
+            assert_eq!(subjects(&notifications).len(), heard, "{order:?}");
+            for _ in 0..4 {
+                app.travel(1.minute());
+                runs_with(Order::Run, started(task).await).await;
+                assert_eq!(
+                    subjects(&notifications),
+                    ["Say was lost", "Say works again"],
+                    "{order:?}"
+                );
+            }
+        }
     })
     .await;
 }
