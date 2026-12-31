@@ -35,6 +35,8 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      # A macro includes these files, so `cargo fmt` doesn't see them.
+      - run: rustfmt --check --edition 2024 --config-path rustfmt.toml crates/fobwatch/database/migrations/*.rs
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo doc --workspace --no-deps --all-features --locked
       # Builds what crates.io would get. The framework doesn't build without a database.
