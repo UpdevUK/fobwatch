@@ -14,6 +14,7 @@ support::on_each_database! {
     explains_what_a_task_is
     shows_what_each_task_does
     shows_how_the_last_run_went
+    shows_the_recent_runs
     searches_and_filters
     sorts_by_each_column
     splits_a_long_list
@@ -148,6 +149,45 @@ async fn shows_how_the_last_run_went(app: Application) -> laravel::Result<()> {
     app.get("/fobwatch")
         .await
         .assert_view_has("list.data.0.skipped", "Skipped 2 times since");
+
+    Ok(())
+}
+
+async fn shows_the_recent_runs(app: Application) -> laravel::Result<()> {
+    app.travel_to(start());
+    // Their runs come in turns, as they do in the table.
+    let often = task("A: often", "demo:clear", Timing::every_minutes(1)).await?;
+    let rarely = task("B: rarely", "demo:clear", Timing::every_minutes(5)).await?;
+    task("C: never", "demo:clear", Timing::every_minutes(5)).await?;
+    for minute in 1..=14 {
+        let status = match minute {
+            // It is too long ago to show up.
+            1 | 2 | 14 => RunStatus::Failed,
+            13 => RunStatus::Skipped,
+            _ => RunStatus::Succeeded,
+        };
+        run(&often, minute, status, 100).await?;
+        if minute % 5 == 0 {
+            run(&rarely, minute, RunStatus::Succeeded, 100).await?;
+        }
+    }
+
+    app.get("/fobwatch")
+        .await
+        .assert_ok()
+        .assert_view_has("list.data.0.recent.missing", 0)
+        .assert_view_has("list.data.0.recent.summary", "1 of the last 12 runs failed.")
+        .assert_view_has(
+            "list.data.0.recent.bars.0.about",
+            "9 Jul 2026, 08:33 · Succeeded · 100 ms",
+        )
+        .assert_view_has("list.data.0.recent.bars.10.about", "9 Jul 2026, 08:43 · Skipped")
+        .assert_view_has("list.data.0.recent.bars.11.status", "failed")
+        .assert_view_missing("list.data.0.recent.bars.12")
+        .assert_view_has("list.data.1.recent.missing", 10)
+        .assert_view_has("list.data.1.recent.summary", "None of the last 2 runs failed.")
+        .assert_view_has("list.data.2.recent", json!(null))
+        .assert_see_html("aria-label=\"1 of the last 12 runs failed.\"");
 
     Ok(())
 }

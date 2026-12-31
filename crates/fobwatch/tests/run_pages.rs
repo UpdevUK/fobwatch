@@ -14,6 +14,7 @@ support::on_each_database! {
     shows_what_a_task_does
     says_what_keeps_a_task_from_working
     lists_the_runs_of_a_task
+    compares_how_long_the_runs_took
     shows_a_run
     follows_a_run
     stops_a_run
@@ -147,6 +148,52 @@ async fn lists_the_runs_of_a_task(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+async fn compares_how_long_the_runs_took(app: Application) -> laravel::Result<()> {
+    app.travel_to(start());
+    let reports = task("Reports").await?;
+    let address = format!("/fobwatch/tasks/{}", reports.id);
+    let lasted = async |task: &Task, minute, status, milliseconds: Option<i64>| {
+        let mut run = run(Some(task), minute, status).await?;
+        update!(run {
+            duration_ms: milliseconds
+        })
+        .await?;
+        Ok::<_, laravel::Error>(run.id)
+    };
+
+    // One run has nothing to be compared with, and a skipped one took no time.
+    lasted(&reports, 1, RunStatus::Succeeded, Some(1000)).await?;
+    lasted(&reports, 2, RunStatus::Skipped, None).await?;
+    app.get(&address)
+        .await
+        .assert_ok()
+        .assert_view_has("times", json!(null));
+
+    let hung = lasted(&reports, 3, RunStatus::TimedOut, Some(3_600_000)).await?;
+    let last = lasted(&reports, 4, RunStatus::Succeeded, Some(2000)).await?;
+    // The runs of other tasks don't count.
+    lasted(&task("Other").await?, 5, RunStatus::Succeeded, Some(9000)).await?;
+
+    app.get(&address)
+        .await
+        .assert_view_has("times.missing", 27)
+        .assert_view_has("times.first", "9 Jul 2026, 09:31")
+        .assert_view_has("times.last", "9 Jul 2026, 09:34")
+        // The run that hung doesn't push the others to the ground.
+        .assert_view_has("times.longest", "2.0 s")
+        .assert_view_has("times.bars.0.height", 10)
+        .assert_view_has("times.bars.0.over", false)
+        .assert_view_has("times.bars.1.id", hung)
+        .assert_view_has("times.bars.1.height", 20)
+        .assert_view_has("times.bars.1.over", true)
+        .assert_view_has("times.bars.2.id", last)
+        .assert_view_has("times.bars.2.about", "9 Jul 2026, 09:34 · Succeeded · 2.0 s")
+        .assert_view_missing("times.bars.3")
+        .assert_see_html(&format!("/fobwatch/runs/{last}"));
+
+    Ok(())
+}
+
 async fn shows_a_run(app: Application) -> laravel::Result<()> {
     let task = task("Weekly report").await?;
     let mut failed = run(Some(&task), 0, RunStatus::Failed).await?;
@@ -163,13 +210,14 @@ async fn shows_a_run(app: Application) -> laravel::Result<()> {
         .assert_header("cache-control", "no-store")
         .assert_view_has("headline", "Weekly report failed")
         .assert_view_has("reason", "The command ended with exit code 3.")
-        .assert_view_has("started", "9 Jul 2026, 09:30 (Europe/London)")
+        .assert_view_has("started", "9 Jul 2026, 09:30")
+        .assert_view_has("timezone", "Europe/London")
         .assert_view_has("took", "1 min 30 s")
         .assert_see("Line one")
         .assert_see_html("&lt;script&gt;")
         .assert_see("This is the end of it.")
         .assert_see("web-1")
-        .assert_dont_see("Stop it");
+        .assert_dont_see("Stop run");
 
     // The run of a task that is gone, or of none.
     let once = run(None, 0, RunStatus::Succeeded).await?;
@@ -177,7 +225,8 @@ async fn shows_a_run(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_view_has("headline", "demo:report succeeded")
-        .assert_view_has("started", "9 Jul 2026, 08:30 (UTC)")
+        .assert_view_has("started", "9 Jul 2026, 08:30")
+        .assert_view_has("timezone", "UTC")
         .assert_see("It printed nothing.")
         .assert_dont_see("Open the task");
     app.get("/fobwatch/runs/999").await.assert_not_found();
@@ -208,7 +257,7 @@ async fn follows_a_run(app: Application) -> laravel::Result<()> {
         .assert_header_contains("vary", "X-Requested-With")
         .assert_see("Line one")
         .assert_see_html("data-active")
-        .assert_see("Stop it")
+        .assert_see("Stop run")
         // Only what changes.
         .assert_dont_see("Open the task")
         .assert_dont_see_html("<html");
@@ -242,7 +291,7 @@ async fn stops_a_run(app: Application) -> laravel::Result<()> {
     app.get(&address)
         .await
         .assert_see("It is being stopped by Grace.")
-        .assert_dont_see("Stop it");
+        .assert_dont_see("Stop run");
 
     // Nothing has to end if it hasn't started.
     let waiting = tasks::run_now(task.id, "Ada").await?;
@@ -271,7 +320,7 @@ async fn says_why_a_run_never_started(app: Application) -> laravel::Result<()> {
     app.get(format!("/fobwatch/runs/{}", skipped.id))
         .await
         .assert_view_has("reason", "An earlier run was still active.")
-        .assert_view_has("due", "9 Jul 2026, 09:30 (Europe/London)")
+        .assert_view_has("due", "9 Jul 2026, 09:30")
         .assert_see("It never started.");
 
     Ok(())
