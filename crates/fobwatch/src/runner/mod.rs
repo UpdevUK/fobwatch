@@ -208,11 +208,14 @@ pub(crate) fn binary() -> std::io::Result<PathBuf> {
         return Ok(binary.clone());
     }
 
-    let running = std::env::current_exe()?;
-    // Linux says so when a new version has replaced the program. The new one is the right one to start.
+    Ok(as_installed(std::env::current_exe()?))
+}
+
+/// Linux adds a word to the path when a new version has replaced the program. The new one is the right one to start.
+fn as_installed(running: PathBuf) -> PathBuf {
     let replaced = running.to_str().and_then(|path| path.strip_suffix(" (deleted)"));
 
-    Ok(replaced.map_or_else(|| running.clone(), PathBuf::from))
+    replaced.map_or_else(|| running.clone(), PathBuf::from)
 }
 
 /// Saves new output from time to time, so that people can follow it.

@@ -24,6 +24,7 @@ pub struct Run {
     pub time_limit_minutes: Option<i32>,
     /// The minute that it was due in, if it was planned.
     pub due_at: Option<Timestamp>,
+    #[serde(skip)]
     #[default]
     pub(crate) server_key: String,
     /// How far it is, or how it went.
@@ -91,7 +92,7 @@ pub enum RunStatus {
     Failed,
     /// The command took longer than the task allows.
     TimedOut,
-    /// Somebody stopped it.
+    /// Somebody stopped it, or it ended together with its scheduler or its task.
     Stopped,
     /// The command couldn't be started, for example because it no longer exists.
     CouldNotStart,

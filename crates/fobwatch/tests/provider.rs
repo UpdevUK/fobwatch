@@ -2,7 +2,7 @@
 
 mod support;
 
-use fobwatch::FobwatchConfig;
+use fobwatch::{FobwatchConfig, TaskSettings, Timing};
 use laravel::foundation::ApplicationBuilder;
 use laravel::testing::MakesConsoleRequests;
 
@@ -32,6 +32,11 @@ async fn reads_its_settings_from_the_environment() {
     let config = app.config().section::<FobwatchConfig>();
     assert_eq!(config.timezone, "Europe/London");
     assert_eq!(config.server.as_deref(), Some("web-1"));
+    app.scope(async || {
+        let task = TaskSettings::new("Report", "demo:report", Timing::every_minutes(5));
+        assert_eq!(task.timezone, "Europe/London");
+    })
+    .await;
 }
 
 #[tokio::test]

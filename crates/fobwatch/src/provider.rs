@@ -47,8 +47,8 @@ impl Fobwatch {
     /// `migrate:fresh`, which deletes the whole database.
     ///
     /// Some commands need their full name here, because a pattern shouldn't let them in by accident: the ones that are
-    /// hidden from `list`, and `queue:work`, which also needs an option that ends it. `serve`, `schedule:*` and the
-    /// commands of Fobwatch can't be allowed.
+    /// hidden from `list`, and `queue:work`, which also needs an option that ends it. `serve`, `reverb:start`,
+    /// `schedule:*`, `list`, `help` and the commands of Fobwatch can't be allowed.
     #[must_use]
     pub fn allow_commands(mut self, patterns: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.commands.allowed.extend(patterns.into_iter().map(Into::into));

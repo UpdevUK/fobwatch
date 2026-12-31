@@ -1,6 +1,7 @@
 //! What Fobwatch tells the application.
 //!
-//! Listen to these as to any other event, also on the queue:
+//! Listen to these as to any other event. All but [`TaskSaving`] and [`TaskDeleting`], which can refuse something, also
+//! take listeners on the queue:
 //!
 //! ```
 //! use fobwatch::events::TaskDeleted;
@@ -129,7 +130,8 @@ pub struct TasksResumed {
     pub by: ChangedBy,
 }
 
-/// The command of a run starts.
+/// The command of a run is about to start. A run whose command or arguments are no longer valid only sends
+/// [`RunFinished`].
 #[derive(Debug, Clone, Event, Queueable)]
 pub struct RunStarted {
     /// The run's number.

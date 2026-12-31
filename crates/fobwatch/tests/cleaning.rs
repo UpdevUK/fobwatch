@@ -4,8 +4,8 @@
 
 mod support;
 
-use fobwatch::models::{Run, RunOutput, Task};
-use fobwatch::{TaskSettings, Timing, tasks};
+use fobwatch::models::{Run, RunOutput, Server, Task};
+use fobwatch::{FobwatchConfig, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -21,6 +21,7 @@ support::on_each_database! {
     keeps_the_last_result_when_newer_runs_were_stopped
     deletes_many_at_once
     deletes_old_runs_of_commands_without_a_task
+    forgets_a_server_after_a_day
 }
 
 fn start() -> Timestamp {
@@ -181,6 +182,39 @@ async fn deletes_old_runs_of_commands_without_a_task(app: Application) -> larave
     app.command("schedule:run").await.assert_successful();
     let left: Vec<i64> = Run::query().order_by(Run::id).pluck(Run::id).await?;
     assert_eq!(left, [2, 3]);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn keeps_runs_of_commands_without_a_task_for_ever() -> laravel::Result<()> {
+    let app = support::configure(support::sqlite())
+        .with_config(|config, _| config.section_mut::<FobwatchConfig>().keep_one_off_days = 0)
+        .create();
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        app.travel_to(start());
+        add(None, "succeeded", 5000 * 24).await;
+        app.command("schedule:run").await.assert_successful();
+        assert_eq!(Run::query().count().await.unwrap(), 1);
+    })
+    .await;
+
+    Ok(())
+}
+
+async fn forgets_a_server_after_a_day(app: Application) -> laravel::Result<()> {
+    app.travel_to(start());
+    for (name, hours) in [("gone", 25), ("away", 23)] {
+        let seen = start() - hours.hours();
+        db::query!("INSERT INTO fobwatch_servers (name, last_seen_at) VALUES ({name}, {seen})")
+            .insert()
+            .await?;
+    }
+    app.command("schedule:run").await.assert_successful();
+    let names: Vec<String> = Server::query().order_by(Server::id).pluck(Server::name).await?;
+    // The second one is this machine.
+    assert_eq!((names.len(), names[0].as_str()), (2, "away"));
 
     Ok(())
 }

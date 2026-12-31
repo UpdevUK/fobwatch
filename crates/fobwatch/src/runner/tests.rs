@@ -103,6 +103,17 @@ fn ending(status: RunStatus, reason: Option<&str>, exit_code: Option<i32>) -> En
     }
 }
 
+#[test]
+fn starts_the_new_version_after_a_deployment() {
+    for (running, installed) in [
+        ("/srv/app/bin/app", "/srv/app/bin/app"),
+        ("/srv/app/bin/app (deleted)", "/srv/app/bin/app"),
+        ("/srv/app (deleted)/app", "/srv/app (deleted)/app"),
+    ] {
+        assert_eq!(super::as_installed(running.into()), PathBuf::from(installed));
+    }
+}
+
 #[tokio::test]
 async fn words_reach_the_command_as_they_are() {
     let words = [

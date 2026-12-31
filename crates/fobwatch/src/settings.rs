@@ -31,7 +31,7 @@ pub struct FobwatchConfig {
     pub timezone: String,
 
     /// `FOBWATCH_SERVER`: the name of this server. Without it, the name of the machine is used. Set it if two machines
-    /// have the same name.
+    /// have the same name. Capital letters don't count.
     #[env("FOBWATCH_SERVER")]
     pub server: Option<String>,
 
@@ -40,7 +40,8 @@ pub struct FobwatchConfig {
     pub max_parallel: u32,
 
     /// `FOBWATCH_PICKUP_SECONDS`: how often the scheduler looks for runs that somebody asked for. With 0 it looks once a
-    /// minute, and `schedule:run` ends when its commands have.
+    /// minute, and `schedule:run` ends when its commands have. It only stays longer if a run on another server has gone
+    /// silent, to find out whether that run is lost.
     #[env("FOBWATCH_PICKUP_SECONDS", default = 2)]
     pub pickup_seconds: u32,
 

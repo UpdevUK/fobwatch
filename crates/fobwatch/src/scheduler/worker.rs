@@ -37,11 +37,12 @@ pub(super) fn current() -> Worker {
     }
 }
 
-/// The name of this server: the setting, or what the machine calls itself.
+/// The name of this server: the setting, or what the machine calls itself. In lower case, because MySQL takes `Web-1`
+/// and `web-1` for the same.
 fn server_name() -> String {
     let name = laravel::config().section::<FobwatchConfig>().server.clone();
     let name = name.unwrap_or_else(|| gethostname::gethostname().to_string_lossy().into_owned());
-    let name: String = name.trim().chars().take(SERVER_LENGTH).collect();
+    let name: String = name.trim().to_lowercase().chars().take(SERVER_LENGTH).collect();
 
     if name.is_empty() { "unnamed".to_owned() } else { name }
 }

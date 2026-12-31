@@ -4,6 +4,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use fobwatch::events::{RunFinished, RunStarted};
 use fobwatch::models::{Run, RunKind, RunOutput, RunStatus, Server, Task};
 use fobwatch::{Arguments, FobwatchConfig, TaskSettings, Timing, tasks};
@@ -289,7 +291,8 @@ fn server(name: &str, file: &str) -> Application {
 #[tokio::test]
 async fn runs_a_task_on_each_server() -> laravel::Result<()> {
     let file = new_file("two_servers");
-    let (one, two) = (server("one", &file), server("two", &file));
+    // Capital letters don't make another server, because MySQL ignores them.
+    let (one, two) = (server("One", &file), server("two", &file));
     one.command("migrate").await.assert_successful();
     one.scope(async || {
         let everywhere = TaskSettings {
@@ -417,6 +420,39 @@ async fn a_listener_that_panics_harms_nothing() {
         schedule_run(&app).await;
         let last = Run::query().order_by(Run::id.desc()).first().await.unwrap().unwrap();
         assert_eq!(last.status, RunStatus::Succeeded);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_result_outlives_a_database_that_is_away() {
+    let app = support::configure(support::sqlite())
+        .with_events(|events, _| {
+            events.listen(async |_: Event<RunStarted>| -> laravel::Result<()> {
+                db::query!("ALTER TABLE fobwatch_runs RENAME TO away")
+                    .statement()
+                    .await?;
+                laravel::task::spawn(async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    db::query!("ALTER TABLE away RENAME TO fobwatch_runs")
+                        .statement()
+                        .await
+                        .unwrap();
+                });
+                Ok(())
+            });
+        })
+        .create();
+    app.command("migrate").await.assert_successful();
+    app.travel_to(start());
+    app.scope(async || {
+        tasks::create(clear("Task", Timing::every_minutes(1)), "test")
+            .await
+            .unwrap();
+        // It may report what failed, but it doesn't give up.
+        let _ = app.command("schedule:run").await;
+        let run = Run::query().sole().await.unwrap();
+        assert_eq!((run.status, run.exit_code), (RunStatus::Succeeded, Some(0)));
     })
     .await;
 }
