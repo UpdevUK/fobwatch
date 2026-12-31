@@ -35,7 +35,7 @@ This page compares Fobwatch with version 13.6 of [Laravel Totem](https://github.
 | `TOTEM_WEB_ROUTE_PREFIX` | `FOBWATCH_PATH` |
 | `TOTEM_WEB_MIDDLEWARE` | `.middleware(..)` on the provider |
 | `app.timezone` of Laravel | `FOBWATCH_TIMEZONE`, which is UTC unless you set it |
-| `TOTEM_TABLE_PREFIX`, `TOTEM_DATABASE_CONNECTION` | None. The tables start with `fobwatch_` and are on the default connection |
+| `TOTEM_TABLE_PREFIX`, `TOTEM_DATABASE_CONNECTION` | None. The tables start with `fobwatch_` and are on the default connection, so [each application needs its own database](deployment.md#several-servers) |
 | `TOTEM_CACHE_STORE` | None. Fobwatch reads the tasks from the database each time |
 | `TOTEM_BROADCASTING_ENABLED`, `TOTEM_BROADCASTING_CHANNEL` | None. Your own [listener](code.md#events) can broadcast |
 | `TOTEM_THEME_STORAGE_KEY` | None. The theme is stored in a cookie |
@@ -85,6 +85,7 @@ The results of earlier runs stay in Totem's tables. Fobwatch starts with an empt
 - The list of allowed commands applies to every run, so a task whose command is no longer allowed can't start. In Totem, `command_filter` only affects the list in the form and **Run once**.
 - `*` is the only wildcard. `?` and `[abc]` from `fnmatch` don't work. Hidden commands must be allowed by their full names.
 - An option with an empty value, such as `--prefix=''` in Totem's parameters, is the tick **Use an empty value** below its field. The tick is there if the option has a default. Without one, a blank field leaves the option out.
+- Artisan's `--env` option doesn't exist in Laravel for Rust, so leave it out of the parameters.
 - A command with an option that takes several values at a time can't be scheduled. Neither can `serve`, `schedule:*` and a few others. `queue:work` must be allowed by its full name and needs `--stop-when-empty` or `--max-time`. [Access](access.md#commands) has all the rules.
 - **Run now** and **Run a command** leave the start to the scheduler, which takes a few seconds. If no scheduler is running, the run is skipped after 10 minutes. In Totem, both run inside the web request.
 

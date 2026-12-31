@@ -38,6 +38,7 @@ If one of these runs `schedule:work`, it needs a long grace period too: `Timeout
 Add the crontab line to every server. The servers coordinate through the database, so each run happens only once, and if one server is down, the others run its tasks.
 
 - All servers need the same database and the same `APP_KEY`, and each needs its own name.
+- Two different applications can't use the same database. Each would see and run the other's tasks.
 - They also need the same version of the application, because any of them can pick up a run. A command that a server doesn't have yet ends there as "Couldn't start".
 - If the database connection has read replicas, the scheduler reads from the primary, because a replica may not have the newest runs yet.
 - Their clocks must agree to within a few seconds. Any NTP service takes care of that.
