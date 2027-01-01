@@ -8,8 +8,8 @@ use laravel::lang;
 use laravel::process::Process;
 use serde::Deserialize;
 
-use crate::runner;
 use crate::timing::Timing;
+use crate::{moment, runner};
 
 /// The name of the callback that Fobwatch adds to the schedule itself.
 pub(crate) const TICK: &str = "fobwatch";
@@ -43,6 +43,21 @@ struct Listed {
 }
 
 impl InCode {
+    /// When it runs next, on the clocks of a time zone.
+    pub(crate) fn next(&self, timezone: &str) -> String {
+        if !self.runs_here() {
+            return lang::get!("Not in this environment");
+        }
+
+        let now = laravel::now().timestamp();
+        // The framework reads the times in UTC.
+        let next = self.timing.plan("UTC").ok().and_then(|plan| plan.next_after(now));
+        next.map_or_else(
+            || lang::get!("Not in the next four years"),
+            |run| moment::on_clock(run.at, timezone),
+        )
+    }
+
     /// Whether it runs in the environment of this application.
     pub(crate) fn runs_here(&self) -> bool {
         let config = laravel::config();

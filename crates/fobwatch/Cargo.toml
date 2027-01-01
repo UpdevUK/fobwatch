@@ -73,6 +73,10 @@ name = "tasks"
 required-features = ["database-sqlite"]
 
 [[test]]
+name = "transfer"
+required-features = ["database-sqlite"]
+
+[[test]]
 name = "upcoming"
 required-features = ["database-sqlite"]
 

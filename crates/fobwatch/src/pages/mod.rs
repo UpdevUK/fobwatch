@@ -12,6 +12,7 @@ mod scheduler;
 mod task;
 mod tasks;
 mod theme;
+mod transfer;
 mod upcoming;
 
 use laravel::container::Registrar;
@@ -54,6 +55,9 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
             route.post("/tasks/{task}/run", tasks::run);
             route.post("/tasks/{task}/enable", tasks::enable);
             route.post("/tasks/{task}/disable", tasks::disable);
+            route.get("/export", transfer::export);
+            route.get("/import", transfer::create);
+            route.post("/import", transfer::store);
             route.get("/runs", runs::index);
             route.get("/runs/new", once::create);
             route.post("/runs/new", once::store);

@@ -13,7 +13,7 @@ use laravel::http::{Next, Request, Response, StatusCode, middleware};
 use laravel::testing::prelude::*;
 
 /// Every address of the pages, with the way to call it.
-const PAGES: [(&str, &str); 26] = [
+const PAGES: [(&str, &str); 29] = [
     ("GET", "/fobwatch"),
     ("GET", "/fobwatch/tasks/new"),
     ("GET", "/fobwatch/tasks/new?command=demo:clear"),
@@ -34,6 +34,9 @@ const PAGES: [(&str, &str); 26] = [
     ("POST", "/fobwatch/runs/new"),
     ("GET", "/fobwatch/runs/1"),
     ("POST", "/fobwatch/runs/1/stop"),
+    ("GET", "/fobwatch/export"),
+    ("GET", "/fobwatch/import"),
+    ("POST", "/fobwatch/import"),
     ("GET", "/fobwatch/upcoming"),
     ("GET", "/fobwatch/scheduler"),
     ("GET", "/fobwatch/pause"),

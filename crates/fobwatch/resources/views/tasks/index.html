@@ -110,11 +110,19 @@
 {% endif %}
 {% endblock %}
 </div>
+<p class="moves">
+    <span>{{ __("Take the tasks to another environment:") }}</span>
+    <a href="{{ route("fobwatch::pages::transfer::export") }}">{{ __("Export all tasks") }}</a>
+    <a href="{{ route("fobwatch::pages::transfer::create") }}">{{ __("Import tasks") }}</a>
+</p>
 {% else %}
 <div class="empty">
     <h2>{{ __("There are no tasks yet") }}</h2>
     <p>{{ __("A task runs a command of this application at the times that you choose.") }}</p>
-    <a class="button main" href="{{ route("fobwatch::pages::edit::create") }}">{{ __("New task") }}</a>
+    <div class="actions">
+        <a class="button main" href="{{ route("fobwatch::pages::edit::create") }}">{{ __("New task") }}</a>
+        <a class="button" href="{{ route("fobwatch::pages::transfer::create") }}">{{ __("Import tasks") }}</a>
+    </div>
 </div>
 {% endif %}
 {% endblock %}
