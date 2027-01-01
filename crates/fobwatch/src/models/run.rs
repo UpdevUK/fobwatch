@@ -14,12 +14,14 @@ pub struct Run {
     pub kind: RunKind,
     /// The name of the command.
     pub command: String,
-    /// Encrypted.
+    /// Encrypted, and dropped when the run is over.
     #[column("arguments")]
     #[serde(skip)]
     pub(crate) sealed_arguments: Option<String>,
     /// The command with its arguments, without the secrets.
     pub command_line: String,
+    /// After how many minutes it is stopped. None for no limit.
+    pub time_limit_minutes: Option<i32>,
     /// The minute that it was due in, if it was planned.
     pub due_at: Option<Timestamp>,
     #[default]

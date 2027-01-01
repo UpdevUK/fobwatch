@@ -13,8 +13,7 @@ use serde::{Deserialize, Serialize};
 /// # }
 /// ```
 ///
-/// The pages use the user that is logged in. In an application without users, a middleware can put a `ChangedBy` into
-/// the request's extensions.
+/// The pages fill in the user that is logged in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangedBy {
     id: Option<String>,

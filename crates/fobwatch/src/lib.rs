@@ -9,6 +9,8 @@ mod commands;
 pub mod events;
 pub mod models;
 mod provider;
+#[cfg_attr(not(test), expect(dead_code, reason = "the scheduler will use it"))]
+mod runner;
 mod sealed;
 mod settings;
 pub mod tasks;

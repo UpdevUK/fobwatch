@@ -14,12 +14,13 @@
 //! ```
 //!
 //! No event holds output, addresses or arguments, because those can be private. A listener that needs them can load the
-//! [`Task`](crate::models::Task) or the [`Run`](crate::models::Run).
+//! [`Task`](crate::models::Task) or the [`Run`].
 
 use laravel::event::Event;
 use laravel::queue::Queueable;
 
 use crate::ChangedBy;
+use crate::models::{Run, RunKind, RunStatus};
 
 /// A task is about to be created or changed.
 ///
@@ -109,4 +110,61 @@ task_events! {
     TaskEnabled,
     /// Somebody switched a task off.
     TaskDisabled,
+}
+
+/// The command of a run starts.
+#[derive(Debug, Clone, Event, Queueable)]
+pub struct RunStarted {
+    /// The run's number.
+    pub run_id: i64,
+    /// The task that it belongs to. None for a command that was run once without a task.
+    pub task_id: Option<i64>,
+    /// Why it runs.
+    pub kind: RunKind,
+    /// The name of the command.
+    pub command: String,
+}
+
+impl RunStarted {
+    pub(crate) fn new(run: &Run) -> Self {
+        Self {
+            run_id: run.id,
+            task_id: run.task_id,
+            kind: run.kind,
+            command: run.command.clone(),
+        }
+    }
+}
+
+/// A run is over, with whatever result. Its output is in [`RunOutput`](crate::models::RunOutput).
+#[derive(Debug, Clone, Event, Queueable)]
+pub struct RunFinished {
+    /// The run's number.
+    pub run_id: i64,
+    /// The task that it belongs to. None for a command that was run once without a task.
+    pub task_id: Option<i64>,
+    /// Why it ran.
+    pub kind: RunKind,
+    /// The name of the command.
+    pub command: String,
+    /// How it went.
+    pub status: RunStatus,
+    /// The exit code of the command. None if it didn't end by itself.
+    pub exit_code: Option<i32>,
+    /// How long the command took, in milliseconds.
+    pub duration_ms: Option<i64>,
+}
+
+impl RunFinished {
+    pub(crate) fn new(run: &Run) -> Self {
+        Self {
+            run_id: run.id,
+            task_id: run.task_id,
+            kind: run.kind,
+            command: run.command.clone(),
+            status: run.status,
+            exit_code: run.exit_code,
+            duration_ms: run.duration_ms,
+        }
+    }
 }

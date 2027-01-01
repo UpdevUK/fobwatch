@@ -14,7 +14,8 @@ const NEVER: [&str; 6] = ["serve", "schedule:*", "reverb:start", "fobwatch:*", "
 
 /// The worker only makes sense with an option that ends it, so a pattern such as `queue:*` doesn't include it.
 const WORKER: &str = "queue:work";
-const WORKER_LIMITS: [&str; 3] = ["stop_when_empty", "max_time", "max_jobs"];
+/// `max_jobs` isn't enough, because the worker waits for ever while the queue is empty.
+const WORKER_LIMITS: [&str; 2] = ["stop_when_empty", "max_time"];
 
 /// Words in the name of an argument that make it a secret.
 const SECRET: [&str; 10] = [

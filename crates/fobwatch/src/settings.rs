@@ -57,6 +57,9 @@ pub struct FobwatchConfig {
 /// The longest name of a server that the tables hold.
 const SERVER_LENGTH: usize = 100;
 
+/// MariaDB refuses more than 16 megabytes at once, unless it is told to accept it.
+const MOST_OUTPUT_KB: u32 = 8 * 1024;
+
 impl FobwatchConfig {
     /// Refuses values that would only fail later, when nobody is looking.
     pub(crate) fn check(&self) -> laravel::Result<()> {
@@ -85,8 +88,8 @@ impl FobwatchConfig {
         if self.pickup_seconds > 30 {
             problems.push("`FOBWATCH_PICKUP_SECONDS` must be at most 30, or 0 to look once a minute".to_owned());
         }
-        if !(1..=16 * 1024).contains(&self.output_kb) {
-            problems.push("`FOBWATCH_OUTPUT_KB` must be from 1 to 16384".to_owned());
+        if !(1..=MOST_OUTPUT_KB).contains(&self.output_kb) {
+            problems.push(format!("`FOBWATCH_OUTPUT_KB` must be from 1 to {MOST_OUTPUT_KB}"));
         }
         if problems.is_empty() {
             return Ok(());
