@@ -12,9 +12,13 @@ categories = ["date-and-time", "web-programming"]
 include = ["src", "README.md", "LICENSE.md"]
 
 [dependencies]
+cronexpr = "2"
 laravel = { package = "laravel-rust", version = "0.7", default-features = false, features = ["database"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
 
 [dev-dependencies]
+serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [[test]]
