@@ -38,16 +38,23 @@ impl Starts {
     }
 
     pub(crate) fn next(self, task: &Task) -> Next {
+        match self.several(task, 1) {
+            Ok(runs) => runs.into_iter().next().map_or(Next::Never, Next::At),
+            Err(none) => none,
+        }
+    }
+
+    /// The next runs, or why there are none.
+    pub(crate) fn several(self, task: &Task, most: usize) -> Result<Vec<Occurrence>, Next> {
         if !task.enabled {
-            return Next::Off;
+            return Err(Next::Off);
         }
         let Self::After(moment) = self else {
-            return Next::Paused;
+            return Err(Next::Paused);
         };
         let plan = task.timing().ok().and_then(|timing| timing.plan(&task.timezone).ok());
-        match plan {
-            Some(plan) => plan.next_after(moment).map_or(Next::Never, Next::At),
-            None => Next::Unknown,
-        }
+        let runs: Vec<Occurrence> = plan.ok_or(Next::Unknown)?.upcoming(moment).take(most).collect();
+
+        if runs.is_empty() { Err(Next::Never) } else { Ok(runs) }
     }
 }

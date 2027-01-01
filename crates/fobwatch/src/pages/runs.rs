@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use laravel::db::Builder;
 use laravel::lang;
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
@@ -110,13 +111,17 @@ pub async fn index(Query(filter): Query<Filter>, request: Request) -> laravel::R
         },
     };
     if let Some((start, end)) = day(&filter.date, &timezone) {
-        query = query.filter(Run::created_at.ge(start) & Run::created_at.lt(end));
+        // The day of the time that the list shows.
+        query = query.filter(
+            (Run::started_at.ge(start) & Run::started_at.lt(end))
+                | (Run::started_at.is_null() & Run::due_at.ge(start) & Run::due_at.lt(end))
+                | (Run::started_at.is_null()
+                    & Run::due_at.is_null()
+                    & Run::created_at.ge(start)
+                    & Run::created_at.lt(end)),
+        );
     }
-    let runs = query
-        .order_by(Run::id.desc())
-        .paginate(PER_PAGE)
-        .await?
-        .with_query_string();
+    let runs = page_of(query).await?;
     let any = runs.items().is_empty() && Run::query().exists().await?;
 
     let titles: HashMap<i64, &String> = names.iter().map(|(id, name)| (*id, name)).collect();
@@ -147,6 +152,17 @@ pub async fn index(Query(filter): Query<Filter>, request: Request) -> laravel::R
     )
     .fragment_if(request.ajax(), "results")
     .with_header("vary", "X-Requested-With"))
+}
+
+/// The page of runs that somebody asked for, the newest first. The last one if there are no longer as many.
+pub(super) async fn page_of(runs: Builder<Run>) -> laravel::Result<Paginator<Run>> {
+    let runs = runs.order_by(Run::id.desc());
+    let mut page = runs.paginate(PER_PAGE).await?;
+    if page.items().is_empty() && page.total() > 0 {
+        page = runs.paginate(PER_PAGE).page(page.last_page()).await?;
+    }
+
+    Ok(page.with_query_string())
 }
 
 /// The first moment of a day, and that of the next one.

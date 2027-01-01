@@ -7,7 +7,8 @@ use crate::{FobwatchConfig, moment, tasks};
 #[derive(Debug, clap::Parser)]
 #[command(name = "fobwatch:pause")]
 pub(super) struct Pause {
-    /// When they start again on their own, such as "2026-10-08 09:00". Add a time zone if it isn't FOBWATCH_TIMEZONE
+    /// When they start again on their own, such as "+30 minutes" or "2026-10-08 09:00". Add a time zone to a date if it
+    /// isn't FOBWATCH_TIMEZONE
     #[arg(long)]
     until: Option<String>,
 }
@@ -18,7 +19,10 @@ impl Pause {
         let zone = laravel::config().section::<FobwatchConfig>().timezone.clone();
         let until = self
             .until
-            .map(|until| moment::read(&until, &zone))
+            .map(|until| {
+                let now = laravel::now().timestamp();
+                moment::read_ahead(&until, now, &zone).unwrap_or_else(|| moment::read(&until, &zone))
+            })
             .transpose()
             .map_err(laravel::Error::msg)?;
         let pause = tasks::pause(until, operator()).await.map_err(in_words)?;

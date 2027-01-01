@@ -4,13 +4,15 @@
 
 mod support;
 
+use std::time::Duration;
+
 use fobwatch::events::{RunFinished, RunStarted};
 use fobwatch::models::{Run, RunKind, RunOutput, RunStatus, Server, Task};
 use fobwatch::{Arguments, FobwatchConfig, TaskSettings, Timing, tasks};
 use laravel::Application;
-use laravel::config::database::ConnectionConfig;
+use laravel::config::database::{ConnectionConfig, Endpoint};
 use laravel::db;
-use laravel::event;
+use laravel::event::{self, Event};
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 
@@ -288,11 +290,9 @@ fn server(name: &str, file: &str) -> Application {
 
 #[tokio::test]
 async fn runs_a_task_on_each_server() -> laravel::Result<()> {
-    let file = concat!(env!("CARGO_TARGET_TMPDIR"), "/two_servers.sqlite");
-    for old in [file.to_owned(), format!("{file}-wal"), format!("{file}-shm")] {
-        let _ = std::fs::remove_file(old);
-    }
-    let (one, two) = (server("one", file), server("two", file));
+    let file = new_file("two_servers");
+    // Capital letters don't make another server, because MySQL ignores them.
+    let (one, two) = (server("One", &file), server("two", &file));
     one.command("migrate").await.assert_successful();
     one.scope(async || {
         let everywhere = TaskSettings {
@@ -321,6 +321,140 @@ async fn runs_a_task_on_each_server() -> laravel::Result<()> {
     .await;
 
     Ok(())
+}
+
+/// The path of a new database file.
+fn new_file(name: &str) -> String {
+    let file = format!("{}/{name}.sqlite", env!("CARGO_TARGET_TMPDIR"));
+    for old in [file.clone(), format!("{file}-wal"), format!("{file}-shm")] {
+        let _ = std::fs::remove_file(old);
+    }
+
+    file
+}
+
+#[tokio::test]
+async fn reads_what_has_just_been_written() {
+    // A replica that never gets the changes.
+    let (writer, replica) = (new_file("writer"), new_file("replica"));
+    let url = |file: &str| format!("sqlite://{file}?mode=rwc");
+    let migrated = support::configure(ConnectionConfig::new(url(&replica))).create();
+    migrated.command("migrate").await.assert_successful();
+    let mut connection = ConnectionConfig::new(url(&writer));
+    connection.read = Some(Endpoint::new(url(&replica)));
+    connection.sticky = false;
+    let app = support::configure(connection).create();
+    app.command("migrate").await.assert_successful();
+    app.travel_to(start());
+    app.scope(async || {
+        tasks::create(clear("Task", Timing::every_minutes(1)), "test")
+            .await
+            .unwrap();
+    })
+    .await;
+
+    schedule_run(&app).await;
+    app.scope(async || {
+        let run = Run::query().use_write_connection().sole().await.unwrap();
+        assert_eq!((run.status, run.reason), (RunStatus::Succeeded, None));
+        // The rest of the application still reads from the replica.
+        assert_eq!(Run::query().count().await.unwrap(), 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn one_task_that_cannot_be_added_does_not_hold_up_the_others() {
+    let app = support::configure(support::sqlite()).create();
+    app.command("migrate").await.assert_successful();
+    app.travel_to(start());
+    app.scope(async || {
+        for number in 1..=3 {
+            tasks::create(clear(&format!("Task {number}"), Timing::every_minutes(1)), "test")
+                .await
+                .unwrap();
+        }
+        db::query!(
+            "CREATE TRIGGER broken BEFORE INSERT ON fobwatch_runs WHEN NEW.task_id = 1
+             BEGIN SELECT RAISE(ABORT, 'not this one'); END"
+        )
+        .statement()
+        .await
+        .unwrap();
+        // A test sees the error. A real scheduler reports it, and tries again.
+        app.command("schedule:run").await.assert_failed();
+        let due: Vec<Option<i64>> = Run::query().order_by(Run::id).pluck(Run::task_id).await.unwrap();
+        assert_eq!(due, [Some(2), Some(3)]);
+
+        db::query!("DROP TRIGGER broken").statement().await.unwrap();
+        schedule_run(&app).await;
+        let runs = runs().await.unwrap();
+        assert_eq!(runs.len(), 3);
+        assert!(runs.iter().all(|run| run.status == RunStatus::Succeeded), "{runs:?}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_listener_that_panics_harms_nothing() {
+    let app = support::configure(support::sqlite())
+        .with_events(|events, _| {
+            events.listen(async |_: Event<RunStarted>| -> laravel::Result<()> { panic!("started") });
+            events.listen(async |_: Event<RunFinished>| -> laravel::Result<()> { panic!("finished") });
+        })
+        .create();
+    app.command("migrate").await.assert_successful();
+    app.travel_to(start());
+    app.scope(async || {
+        let task = tasks::create(clear("Task", Timing::every_minutes(1)), "test")
+            .await
+            .unwrap();
+        // This one is too old, and gets skipped.
+        add(task.id, "waiting", start() - 61.minutes()).await.unwrap();
+        schedule_run(&app).await;
+        let results: Vec<RunStatus> = Run::query().order_by(Run::id).pluck(Run::status).await.unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0], RunStatus::Skipped);
+        // The panic doesn't keep the older runs from being cleaned up either.
+        app.travel(1.minute());
+        schedule_run(&app).await;
+        let last = Run::query().order_by(Run::id.desc()).first().await.unwrap().unwrap();
+        assert_eq!(last.status, RunStatus::Succeeded);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_result_outlives_a_database_that_is_away() {
+    let app = support::configure(support::sqlite())
+        .with_events(|events, _| {
+            events.listen(async |_: Event<RunStarted>| -> laravel::Result<()> {
+                db::query!("ALTER TABLE fobwatch_runs RENAME TO away")
+                    .statement()
+                    .await?;
+                laravel::task::spawn(async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    db::query!("ALTER TABLE away RENAME TO fobwatch_runs")
+                        .statement()
+                        .await
+                        .unwrap();
+                });
+                Ok(())
+            });
+        })
+        .create();
+    app.command("migrate").await.assert_successful();
+    app.travel_to(start());
+    app.scope(async || {
+        tasks::create(clear("Task", Timing::every_minutes(1)), "test")
+            .await
+            .unwrap();
+        // It may report what failed, but it doesn't give up.
+        let _ = app.command("schedule:run").await;
+        let run = Run::query().sole().await.unwrap();
+        assert_eq!((run.status, run.exit_code), (RunStatus::Succeeded, Some(0)));
+    })
+    .await;
 }
 
 #[tokio::test]

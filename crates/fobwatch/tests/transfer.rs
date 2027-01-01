@@ -5,10 +5,11 @@ mod support;
 
 use fobwatch::events::{TaskCreated, TaskSaving, TaskUpdated};
 use fobwatch::models::{NotifyOn, Task};
-use fobwatch::timing::ClockTime;
+use fobwatch::timing::{ClockTime, Weekday};
 use fobwatch::{Arguments, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::console::{Console, clap};
+use laravel::db;
 use laravel::event::{self, Event};
 use laravel::http::client::Attachment;
 use laravel::testing::TestResponse;
@@ -21,6 +22,8 @@ support::on_each_database! {
     imports_into_an_empty_database
     changes_nothing_the_second_time
     keeps_what_belongs_to_this_environment
+    names_what_would_change
+    knows_equal_schedules
     shows_a_file_before_it_saves
     starts_over_if_the_tasks_change_meanwhile
     imports_from_the_command_line
@@ -257,6 +260,81 @@ async fn keeps_what_belongs_to_this_environment(app: Application) -> laravel::Re
     Ok(())
 }
 
+async fn names_what_would_change(app: Application) -> laravel::Result<()> {
+    let settings = TaskSettings {
+        timing: Timing::at([ClockTime::new(8, 0).unwrap()]).on([Weekday::Friday, Weekday::Monday]),
+        email: None,
+        phone: None,
+        slack_webhook: None,
+        ..report()
+    };
+    tasks::create(settings, "Grace").await?;
+    let file = exported(&app).await;
+    // The same days in another order are the same schedule.
+    assert_eq!(
+        file["tasks"][0]["timing"]["rule"]["days"]["week"],
+        json!(["monday", "friday"])
+    );
+    let mut other = file.clone();
+    other["tasks"][0]["timing"]["rule"]["days"]["week"] = json!(["friday", "monday", "friday"]);
+    upload(&app, &other)
+        .await
+        .assert_view_has("same", json!(["Weekly report"]));
+
+    // Nobody gets messages, but the setting is there.
+    other["tasks"][0]["notify_on"] = json!("failure");
+    upload(&app, &other).await.assert_view_has(
+        "lines.0.changes",
+        json!([{"what": "Send a message", "from": "When a run fails, and when it works again", "to": "When a run fails"}]),
+    );
+
+    // Somebody has added the secret to the file, and left its name in the list.
+    let mut other = file.clone();
+    other["tasks"][0]["arguments"]["api_token"] = json!(["an0ther"]);
+    let page = upload(&app, &other).await;
+    page.assert_view_has("lines.0.changes.0.what", "Hidden values")
+        .assert_dont_see("t0ps3cret");
+    // Another change beside it doesn't hide that.
+    let mut both = other.clone();
+    both["tasks"][0]["arguments"]["days"] = json!(["14"]);
+    upload(&app, &both)
+        .await
+        .assert_view_has("lines.0.changes.0.what", "Command")
+        .assert_view_has("lines.0.changes.1.what", "Hidden values");
+    confirm(&app, &page, &[("take[0]", "on")]).await.assert_redirect();
+    let task = Task::query().sole().await?;
+    assert_eq!(task.arguments()?.get("api_token"), Some(&["an0ther".to_owned()][..]));
+
+    Ok(())
+}
+
+async fn knows_equal_schedules(app: Application) -> laravel::Result<()> {
+    let task = tasks::create(clear(), "Grace").await?;
+    let days = json!({"kind": "parts", "every": {"day_at": ["08:00"]}});
+    let mut week = days.clone();
+    week["days"] = json!({"week": Weekday::ALL});
+    let cron = |expression: &str| json!({"kind": "cron", "expression": expression});
+    for (here, there) in [
+        (week.clone(), days.clone()),
+        (days, week),
+        (cron(" 0  9 * * 1"), cron("0 9 * * 1 ")),
+    ] {
+        let id = task.id;
+        // As an earlier version may have saved it.
+        let saved = json!({"rule": here}).to_string();
+        db::query!("UPDATE fobwatch_tasks SET timing = {saved} WHERE id = {id}")
+            .update()
+            .await?;
+        let mut file = exported(&app).await;
+        file["tasks"][0]["timing"]["rule"] = there;
+        upload(&app, &file)
+            .await
+            .assert_view_has("same", json!(["Clear old files"]));
+    }
+
+    Ok(())
+}
+
 async fn shows_a_file_before_it_saves(app: Application) -> laravel::Result<()> {
     tasks::create(report(), "Grace").await?;
     tasks::create(clear(), "Grace").await?;
@@ -474,6 +552,10 @@ async fn refuses_other_files() -> laravel::Result<()> {
             ),
             (
                 r#"{"fobwatch":2,"tasks":[{}]}"#,
+                "This file was exported by a newer version of Fobwatch.",
+            ),
+            (
+                r#"{"fobwatch":3,"version":"3.0","tasks":{"daily":[]}}"#,
                 "This file was exported by a newer version of Fobwatch.",
             ),
             (r#"{"fobwatch":1,"tasks":[]}"#, "There are no tasks in this file."),

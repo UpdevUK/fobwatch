@@ -20,10 +20,10 @@ By default, Laravel writes its log to stderr. For a command that a task runs, th
 
 A container usually runs one process, so give the scheduler its own container with `./your-app schedule:work`.
 
-When the container is stopped, `schedule:work` starts no new minute. It finishes the current one, in which it can still start manual runs, and exits when all its commands have ended. Two settings matter for that:
+When the container is stopped, `schedule:work` starts no new minute. It finishes the current one, in which it can still start manual runs, and exits when all its commands have ended. That includes the tasks that your application schedules in code. Two settings matter for that:
 
 - **The grace period.** Docker kills a stopping container after 10 seconds, Kubernetes after 30. Make it at least a minute longer than your longest command takes, with `stop_grace_period` in Docker Compose or `terminationGracePeriodSeconds` in Kubernetes. Runs that are killed show up as "Lost".
-- **`FOBWATCH_PICKUP_SECONDS=0`**, if a stop shouldn't take up to a minute. The scheduler then exits as soon as its commands have ended. In return, manual runs can take up to a minute to start. If another server is running commands, the scheduler may stay until the end of the minute to check that the server is still alive.
+- **`FOBWATCH_PICKUP_SECONDS=0`**, if a stop shouldn't take up to a minute. The scheduler then exits as soon as its commands have ended. In return, manual runs can take up to a minute to start. If another scheduler process is running commands, on this server or another, the scheduler may stay about 45 seconds longer to check that the process is still alive.
 
 Without `FOBWATCH_SERVER`, the pages show the container's host name, which is a random ID in Docker. Set a readable name if you run a single scheduler container. If you run several copies, leave it unset, because each one needs a different name.
 
@@ -38,7 +38,9 @@ If one of these runs `schedule:work`, it needs a long grace period too: `Timeout
 Add the crontab line to every server. The servers coordinate through the database, so each run happens only once, and if one server is down, the others run its tasks.
 
 - All servers need the same database and the same `APP_KEY`, and each needs its own name.
+- Two different applications can't use the same database. Each would see and run the other's tasks.
 - They also need the same version of the application, because any of them can pick up a run. A command that a server doesn't have yet ends there as "Couldn't start".
+- If the database connection has read replicas, the scheduler reads from the primary, because a replica may not have the newest runs yet.
 - Their clocks must agree to within a few seconds. Any NTP service takes care of that.
 - A task with **Run it on every server** runs on each of them when it's due, for example to clear a local folder. **Run now** only runs it on one.
 - `FOBWATCH_MAX_PARALLEL` applies to each server.

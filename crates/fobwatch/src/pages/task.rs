@@ -6,9 +6,9 @@ use laravel::view::View;
 
 use super::layout::Layout;
 use super::recent;
-use super::runs::{Line, PER_PAGE};
+use super::runs::{Line, page_of};
 use crate::models::{Run, Task};
-use crate::outlook::{Next, Starts};
+use crate::outlook::Starts;
 use crate::{Catalogue, moment, tasks, words};
 
 /// How many of the next runs the page shows.
@@ -17,29 +17,17 @@ const NEXT: usize = 3;
 pub async fn show(Params(task): Params<i64>, request: Request) -> laravel::Result<View> {
     let task = Task::find_or_fail(task).await?;
     let now = laravel::now().timestamp();
-    let next = Starts::new(tasks::current_pause().await?.as_ref(), now).next(&task);
-    let next = match (&next, task.timing()) {
-        (Next::At(_), Ok(timing)) => timing.plan(&task.timezone).map_or_else(
-            |_| Vec::new(),
-            |plan| {
-                plan.upcoming(now)
-                    .take(NEXT)
-                    .map(|run| moment::of_run(&run, &task.timezone))
-                    .collect()
-            },
-        ),
-        _ => vec![words::next(&next, &task.timezone)],
+    let starts = Starts::new(tasks::current_pause().await?.as_ref(), now);
+    let next: Vec<String> = match starts.several(&task, NEXT) {
+        Ok(runs) => runs.iter().map(|run| moment::of_run(run, &task.timezone)).collect(),
+        Err(none) => vec![words::next(&none, &task.timezone)],
     };
     let average: Option<f64> = Run::query()
         .filter(Run::task_id.eq(task.id))
         .avg(Run::duration_ms)
         .await?;
-    let runs = Run::query()
-        .filter(Run::task_id.eq(task.id))
-        .order_by(Run::id.desc())
-        .paginate(PER_PAGE)
+    let runs = page_of(Run::query().filter(Run::task_id.eq(task.id)))
         .await?
-        .with_query_string()
         .map(|run| Line::new(run, None, &task.timezone));
 
     let schedule = task.timing().ok().map(|timing| timing.to_string());
@@ -73,8 +61,9 @@ fn problems(task: &Task) -> Vec<String> {
             "Its arguments can't be read, because the application key has changed. Edit the task to enter them again."
         )),
     }
-    if task.timing().is_err() {
-        problems.push(lang::get!("Its schedule can't be read. Edit the task to set it again."));
+    match task.timing() {
+        Ok(timing) => problems.extend(timing.plan(&task.timezone).err().map(|problem| problem.to_string())),
+        Err(_) => problems.push(lang::get!("Its schedule can't be read. Edit the task to set it again.")),
     }
     if task.slack_webhook().is_err() {
         problems.push(lang::get!(

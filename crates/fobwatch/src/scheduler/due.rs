@@ -2,10 +2,10 @@ use laravel::db;
 use laravel::model::create;
 use laravel::time::Timestamp;
 
-use super::worker;
+use super::{Shift, worker};
 use crate::commands::{Arguments, Catalogue};
 use crate::models::{Run, RunKind, RunStatus, Task};
-use crate::runner::{self, record::Worker};
+use crate::runner::record::Worker;
 use crate::{sealed, tasks};
 
 /// How late a run may still be added. Later than this, the row that proves that another server had it may be gone.
@@ -14,8 +14,9 @@ const LATEST_SECONDS: i64 = 5 * 60;
 /// Adds a waiting run for each task that is due in this minute.
 ///
 /// All servers try it, and the database takes each run once. Calling it again for the same minute changes nothing.
-pub(super) async fn add(worker: &Worker, minute: Timestamp) -> laravel::Result<()> {
-    worker::sign_in(worker).await?;
+pub(super) async fn add(shift: &Shift) -> laravel::Result<()> {
+    let minute = shift.minute;
+    worker::sign_in(&shift.worker).await?;
     if laravel::now().timestamp().as_second() - minute.as_second() > LATEST_SECONDS {
         tracing::warn!("The scheduler came too late to start the tasks of {minute}");
         return Ok(());
@@ -32,32 +33,49 @@ pub(super) async fn add(worker: &Worker, minute: Timestamp) -> laravel::Result<(
         .await?;
     // Building the whole console is only worth it if something is due.
     let mut catalogue = None;
+    let mut failed = None;
     for task in tasks {
-        let plan = match task.timing() {
-            Ok(timing) => timing.plan(&task.timezone).map_err(|error| error.to_string()),
-            Err(error) => Err(format!("Its schedule can't be read: {error}.")),
-        };
-        let (status, reason) = match plan {
-            Ok(plan) if plan.due_at(minute).is_none() => continue,
-            Ok(_) if waits_already(&task, worker, minute).await? => (
-                RunStatus::Skipped,
-                Some("The run before it was still waiting for its turn.".to_owned()),
-            ),
-            Ok(_) => (RunStatus::Waiting, None),
-            Err(reason) => {
-                // It would be the same in each minute. Once is enough.
-                if reported_before(&task, &reason).await? {
-                    continue;
+        match add_if_due(shift, &task, &mut catalogue).await {
+            Ok(()) => {}
+            // Somebody deleted it a moment ago.
+            Err(error) if db::is_foreign_key_violation(&error) => {}
+            // The others are still due.
+            Err(error) => {
+                if let Some(error) = failed.replace(error) {
+                    laravel::report(error);
                 }
-                (RunStatus::CouldNotStart, Some(reason))
             }
-        };
-        let catalogue = catalogue.get_or_insert_with(Catalogue::current);
-        let line = command_line(catalogue, &task);
-        let added = add_run(&task, worker, minute, line, status, reason).await?;
-        if let Some(run) = added.filter(|run| !run.status.is_active()) {
-            runner::finished(&run).await;
         }
+    }
+
+    failed.map_or(Ok(()), Err)
+}
+
+async fn add_if_due(shift: &Shift, task: &Task, catalogue: &mut Option<Catalogue>) -> laravel::Result<()> {
+    let (worker, minute) = (&shift.worker, shift.minute);
+    let plan = match task.timing() {
+        Ok(timing) => timing.plan(&task.timezone).map_err(|error| error.to_string()),
+        Err(error) => Err(format!("Its schedule can't be read: {error}.")),
+    };
+    let (status, reason) = match plan {
+        Ok(plan) if plan.due_at(minute).is_none() => return Ok(()),
+        Ok(_) if waits_already(task, worker, minute).await? => (
+            RunStatus::Skipped,
+            Some("The run before it was still waiting for its turn.".to_owned()),
+        ),
+        Ok(_) => (RunStatus::Waiting, None),
+        Err(reason) => {
+            // It would be the same in each minute. Once is enough.
+            if reported_before(task, &reason).await? {
+                return Ok(());
+            }
+            (RunStatus::CouldNotStart, Some(reason))
+        }
+    };
+    let line = command_line(catalogue.get_or_insert_with(Catalogue::current), task);
+    let added = add_run(task, worker, minute, line, status, reason).await?;
+    if let Some(run) = added.filter(|run| !run.status.is_active()) {
+        shift.aftermath.of(run);
     }
 
     Ok(())
@@ -85,6 +103,8 @@ async fn add_run(
             due_at: minute,
             server_key: server_key(task, worker),
             status: status,
+            // Messages about such a task name the server.
+            server: over.filter(|_| task.every_server).map(|_| worker.server.clone()),
             reason: reason,
             finished_at: over,
         })

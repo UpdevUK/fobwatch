@@ -241,6 +241,15 @@ async fn a_pattern_never_allows_commands_that_make_no_sense_in_a_task() {
 
     let names = allowed(Fobwatch::new().allow_commands(["queue:work", "demo:hidden", "serve", "schedule:run"])).await;
     assert_eq!(names, ["demo:hidden", "queue:work"]);
+
+    let app = application(Fobwatch::new().allow_commands(["*", "serve"]));
+    app.scope(async || {
+        assert_eq!(
+            Catalogue::current().find("serve").err().unwrap().to_string(),
+            "The command serve makes no sense in a task, so nobody can allow it."
+        );
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -434,6 +443,20 @@ async fn reports_every_mistake_at_once() {
 
         let found = problems(catalogue, "demo:report", &Arguments::new().with("recipient", "a\0b"));
         assert_eq!(found["recipient"], "This has a character that no command can receive.");
+
+        // It would switch the flag on.
+        let wrong = Arguments::new().with("recipient", "a").with("dry_run", false);
+        let found = problems(catalogue, "demo:report", &wrong);
+        assert_eq!(found["dry_run"], "This is a switch, so it takes no value.");
+
+        let long = |count| {
+            Arguments::new()
+                .with("recipient", "a")
+                .with("api_token", "x".repeat(count))
+        };
+        assert_eq!(words(catalogue, "demo:report", &long(99_000)).len(), 3);
+        let found = problems(catalogue, "demo:report", &long(100_000));
+        assert!(found["api_token"].starts_with("This is too long."), "{found:?}");
 
         let together = Arguments::new().with("recipient", "a").flag("dry_run").flag("force");
         let found = problems(catalogue, "demo:report", &together);

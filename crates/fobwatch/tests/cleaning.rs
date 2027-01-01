@@ -4,8 +4,8 @@
 
 mod support;
 
-use fobwatch::models::{Run, RunOutput};
-use fobwatch::{TaskSettings, Timing, tasks};
+use fobwatch::models::{Run, RunOutput, Server, Task};
+use fobwatch::{FobwatchConfig, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -16,8 +16,14 @@ support::on_each_database! {
     keeps_runs_for_some_days
     keeps_everything_if_told_to
     never_deletes_what_is_active_or_new
+    keeps_a_result_that_took_long
+    keeps_a_lost_run_for_a_day
+    keeps_a_loss_until_a_result_follows
+    keeps_the_last_result_when_newer_runs_were_stopped
+    keeps_the_last_result_of_each_server
     deletes_many_at_once
     deletes_old_runs_of_commands_without_a_task
+    forgets_a_server_after_a_day
 }
 
 fn start() -> Timestamp {
@@ -44,9 +50,11 @@ async fn add(task_id: Option<i64>, status: &str, hours: i64) {
     let ended = start() - hours.hours();
     // No two runs of a task are due at the same moment.
     let due = ended - Run::query().count().await.unwrap().cast_signed().milliseconds();
+    let lost = (status == "lost").then_some(ended);
     db::query!(
-        "INSERT INTO fobwatch_runs (task_id, kind, command, command_line, status, due_at, finished_at, created_at, updated_at)
-         VALUES ({task_id}, 'scheduled', 'demo:clear', 'demo:clear', {status}, {due}, {ended}, {ended}, {ended})"
+        "INSERT INTO fobwatch_runs
+             (task_id, kind, command, command_line, status, due_at, finished_at, lost_at, created_at, updated_at)
+         VALUES ({task_id}, 'scheduled', 'demo:clear', 'demo:clear', {status}, {due}, {ended}, {lost}, {ended}, {ended})"
     )
     .insert()
     .await
@@ -116,6 +124,90 @@ async fn never_deletes_what_is_active_or_new(app: Application) -> laravel::Resul
     Ok(())
 }
 
+async fn keeps_a_result_that_took_long(app: Application) -> laravel::Result<()> {
+    // The first one started before the others and ended after them.
+    let runs = [("failed", 2), ("succeeded", 5), ("succeeded", 4), ("succeeded", 3)];
+    let id = task(&app, Some(3), None, &runs).await;
+    assert_eq!(left_after_a_run(&app, id).await, [1, 4, 5]);
+
+    Ok(())
+}
+
+async fn keeps_a_lost_run_for_a_day(app: Application) -> laravel::Result<()> {
+    // Its server may still have the command, and come back with the result.
+    let runs = [("lost", 25), ("lost", 23), ("succeeded", 5), ("succeeded", 4)];
+    let id = task(&app, Some(1), None, &runs).await;
+    assert_eq!(left_after_a_run(&app, id).await, [2, 5]);
+
+    Ok(())
+}
+
+async fn keeps_a_loss_until_a_result_follows(app: Application) -> laravel::Result<()> {
+    for every_server in [false, true] {
+        let runs = [("stopped", 50), ("succeeded", 40), ("stopped", 30), ("stopped", 4)];
+        let id = task(&app, Some(1), None, &runs).await;
+        let ids = Run::query()
+            .filter(Run::task_id.eq(id))
+            .order_by(Run::id)
+            .pluck(Run::id)
+            .await?;
+        // The first and the third one were lost before somebody stopped them.
+        let (first, third) = (ids[0], ids[2]);
+        db::query!("UPDATE fobwatch_tasks SET every_server = {every_server} WHERE id = {id}")
+            .update()
+            .await?;
+        db::query!(
+            "UPDATE fobwatch_runs
+             SET server = 'one', lost_at = CASE WHEN id IN ({first}, {third}) THEN finished_at END
+             WHERE task_id = {id}"
+        )
+        .update()
+        .await?;
+        let run = tasks::run_now(id, "test").await?;
+        tasks::stop_run(run.id, "test").await?;
+        let left: Vec<i64> = Run::query()
+            .filter(Run::task_id.eq(id))
+            .order_by(Run::id)
+            .pluck(Run::id)
+            .await?;
+        assert_eq!(left, [ids[1], third, run.id], "{every_server}");
+    }
+
+    Ok(())
+}
+
+async fn keeps_the_last_result_when_newer_runs_were_stopped(app: Application) -> laravel::Result<()> {
+    let id = task(&app, Some(1), None, &[("succeeded", 6), ("failed", 5), ("stopped", 4)]).await;
+    let run = tasks::run_now(id, "test").await?;
+    let task = Task::find_or_fail(id).await?;
+    // It ends without a command, as if somebody stopped it while it waited.
+    tasks::stop_run(run.id, "test").await?;
+    let left: Vec<i64> = Run::query().order_by(Run::id).pluck(Run::id).await?;
+    assert_eq!((task.keep_runs, left), (Some(1), vec![2, 4]));
+
+    Ok(())
+}
+
+async fn keeps_the_last_result_of_each_server(app: Application) -> laravel::Result<()> {
+    // On the first server, the run that started first ended last.
+    let id = task(
+        &app,
+        Some(1),
+        None,
+        &[("failed", 2), ("succeeded", 3), ("failed", 4), ("succeeded", 5)],
+    )
+    .await;
+    db::query!("UPDATE fobwatch_tasks SET every_server = TRUE")
+        .update()
+        .await?;
+    db::query!("UPDATE fobwatch_runs SET server = CASE WHEN id < 3 THEN 'one' ELSE 'two' END")
+        .update()
+        .await?;
+    assert_eq!(left_after_a_run(&app, id).await, [1, 3, 5]);
+
+    Ok(())
+}
+
 async fn deletes_many_at_once(app: Application) -> laravel::Result<()> {
     let id = task(&app, Some(1), None, &[]).await;
     let old = start() - 5.hours();
@@ -148,6 +240,39 @@ async fn deletes_old_runs_of_commands_without_a_task(app: Application) -> larave
     app.command("schedule:run").await.assert_successful();
     let left: Vec<i64> = Run::query().order_by(Run::id).pluck(Run::id).await?;
     assert_eq!(left, [2, 3]);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn keeps_runs_of_commands_without_a_task_for_ever() -> laravel::Result<()> {
+    let app = support::configure(support::sqlite())
+        .with_config(|config, _| config.section_mut::<FobwatchConfig>().keep_one_off_days = 0)
+        .create();
+    app.command("migrate").await.assert_successful();
+    app.scope(async || {
+        app.travel_to(start());
+        add(None, "succeeded", 5000 * 24).await;
+        app.command("schedule:run").await.assert_successful();
+        assert_eq!(Run::query().count().await.unwrap(), 1);
+    })
+    .await;
+
+    Ok(())
+}
+
+async fn forgets_a_server_after_a_day(app: Application) -> laravel::Result<()> {
+    app.travel_to(start());
+    for (name, hours) in [("gone", 25), ("away", 23)] {
+        let seen = start() - hours.hours();
+        db::query!("INSERT INTO fobwatch_servers (name, last_seen_at) VALUES ({name}, {seen})")
+            .insert()
+            .await?;
+    }
+    app.command("schedule:run").await.assert_successful();
+    let names: Vec<String> = Server::query().order_by(Server::id).pluck(Server::name).await?;
+    // The second one is this machine.
+    assert_eq!((names.len(), names[0].as_str()), (2, "away"));
 
     Ok(())
 }

@@ -18,6 +18,7 @@ use std::time::Duration;
 use laravel::config::app::Environment;
 use laravel::db;
 use laravel::time::Timestamp;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -25,9 +26,10 @@ use self::silence::Watch;
 use self::stop::Signals;
 pub(crate) use self::worker::minute_of_this_process;
 use crate::models::RunStatus::{Lost, Running};
+use crate::models::{Run, Task};
 use crate::runner::record::{self, Worker};
-use crate::runner::{Order, Orders};
-use crate::{FobwatchConfig, cleaning};
+use crate::runner::{self, Order, Orders};
+use crate::{FobwatchConfig, cleaning, panics};
 
 /// How often a process shows that it still looks after its runs, and looks after those of others.
 const BEAT: Duration = Duration::from_secs(15);
@@ -38,9 +40,21 @@ const LOOK: Duration = Duration::from_secs(2);
 /// The second at which a process stops looking for new runs. The next process takes over at the full minute.
 const LAST_SECOND: i64 = 57;
 
-/// A run that this process looks after.
+/// The work of one process.
+struct Shift {
+    mode: Mode,
+    worker: Worker,
+    /// The minute that it works for.
+    minute: Timestamp,
+    signals: Signals,
+    /// The runs that it looks after.
+    active: Vec<Active>,
+    aftermath: Aftermath,
+}
+
 struct Active {
     run_id: i64,
+    task_id: Option<i64>,
     orders: Orders,
     handle: JoinHandle<()>,
 }
@@ -55,22 +69,28 @@ struct Mode {
 
 /// The work of one minute.
 pub(crate) async fn tick() -> laravel::Result<()> {
-    let mode = Mode::current();
-    let minute = worker::minute(mode.real);
-    let worker = worker::current();
-    let mut signals = stop::listen(mode.real);
+    // A read replica may not have the newest rows yet. A run that is missing there would look like a deleted one.
+    db::default_connection()?.use_write_connection_when_reading(true);
 
-    let mut active = Vec::new();
-    let result = rounds(&mode, &worker, minute, &mut signals, &mut active).await;
+    let mode = Mode::current();
+    let mut shift = Shift {
+        minute: worker::minute(mode.real),
+        worker: worker::current(),
+        signals: stop::listen(mode.real),
+        active: Vec::new(),
+        aftermath: Aftermath::new(),
+        mode,
+    };
+    let result = panics::catch(rounds(&mut shift)).await;
     // Whatever went wrong, the process must not end before its commands have. That would kill them.
-    while !active.is_empty() {
-        one_ends(&mut active).await;
+    while !shift.active.is_empty() {
+        one_ends(&mut shift.active).await;
     }
-    signals.nobody_listens_any_more();
+    shift.aftermath.ends().await;
 
     match result {
         Err(_) if tables_are_missing().await => {
-            if mode.real {
+            if shift.mode.real {
                 return Err(laravel::Error::msg("the tables of Fobwatch are missing; run `migrate`"));
             }
             tracing::warn!("The tables of Fobwatch are missing, so it starts nothing");
@@ -99,16 +119,13 @@ pub(crate) fn is_real() -> bool {
         && std::env::args_os().skip(1).any(|argument| argument == "schedule:run")
 }
 
-async fn rounds(
-    mode: &Mode,
-    worker: &Worker,
-    minute: Timestamp,
-    signals: &mut Signals,
-    active: &mut Vec<Active>,
-) -> laravel::Result<()> {
+async fn rounds(shift: &mut Shift) -> laravel::Result<()> {
     let limit = laravel::config().section::<FobwatchConfig>().max_parallel as usize;
-    let ends = Instant::now() + until_second(minute, LAST_SECOND);
+    let real = shift.mode.real;
+    let look = shift.mode.look;
+    let ends = Instant::now() + until_second(shift.minute, LAST_SECOND);
     let mut due_added = false;
+    let mut all_started = true;
     // Whether to look for runs even if this process should look only once: at first, and when a place becomes free.
     let mut may_start = true;
     let mut watch = Watch::default();
@@ -116,12 +133,15 @@ async fn rounds(
     let mut cleaned = false;
 
     loop {
-        let open = signals.order() == Order::Run && (may_start || (mode.look.is_some() && Instant::now() < ends));
+        let in_time = Instant::now() < ends;
+        // As long as the runs of this minute aren't there or can't start, it tries again.
+        let goes_on = in_time && (look.is_some() || !due_added || !all_started);
+        let open = shift.signals.order() == Order::Run && (may_start || goes_on);
 
         if open && !due_added {
-            match due::add(worker, minute).await {
+            match due::add(shift).await {
                 Ok(()) => due_added = true,
-                Err(error) if !mode.real => return Err(error),
+                Err(error) if !real => return Err(error),
                 Err(error) => {
                     // Without its tables, it would fail in the same way until the minute ends.
                     if tables_are_missing().await {
@@ -132,43 +152,80 @@ async fn rounds(
             }
         }
         if open {
-            note(mode, start::waiting(worker, limit, active, mode.real).await)?;
+            let result = start::waiting(shift, limit).await;
+            all_started = result.is_ok();
+            note(real, result)?;
         }
         if due_added && !cleaned {
             cleaned = true;
-            note(mode, cleaning::one_off_runs().await)?;
+            note(real, cleaning::one_off_runs().await)?;
         }
         if Instant::now() >= next_beat {
             next_beat = Instant::now() + BEAT;
-            for run in active.iter() {
-                note(mode, record::beat(run.run_id, worker).await)?;
+            for run in &shift.active {
+                note(real, record::beat(run.run_id, &shift.worker).await)?;
             }
-            if mode.real {
-                note(mode, watch.look(worker).await)?;
+            if real {
+                note(real, watch.look(shift, in_time).await)?;
             }
         }
-        if !active.is_empty() {
-            note(mode, pass_on_orders(worker, active).await)?;
+        if !shift.active.is_empty() {
+            note(real, pass_on_orders(&shift.worker, &shift.active).await)?;
         }
 
-        // Looking only once, it could never tell whether a silent run is lost. So it stays until it knows.
-        let stays =
-            signals.order() == Order::Run && Instant::now() < ends && (mode.look.is_some() || watch.is_unsure());
-        if active.is_empty() && !stays {
+        // Whether a silent run is lost takes 45 seconds to find out, and the minute may be over before. If each process
+        // left then, none would ever know.
+        let in_time = Instant::now() < ends;
+        let goes_on = in_time && (look.is_some() || !due_added || !all_started);
+        let stays = shift.signals.order() == Order::Run && (goes_on || watch.is_unsure());
+        if shift.active.is_empty() && !stays {
             return Ok(());
         }
 
         may_start = false;
-        let mut wake = next_beat.min(Instant::now() + mode.look.unwrap_or(LOOK));
-        if stays {
+        let mut wake = next_beat.min(Instant::now() + look.unwrap_or(LOOK));
+        if in_time {
             wake = wake.min(ends);
         }
         tokio::select! {
             () = tokio::time::sleep_until(wake) => {}
-            () = one_ends(active) => may_start = Instant::now() < ends,
-            order = signals.next() => for run in active.iter() {
-                run.orders.give(order);
+            () = one_ends(&mut shift.active) => may_start = Instant::now() < ends,
+            () = shift.signals.next() => {}
+        }
+    }
+}
+
+/// Does what follows when a run is over without a command of this process: listeners, messages, cleaning.
+///
+/// All of it can take long, and it depends on the application. The scheduler must not wait for it, or it would miss its
+/// own signs of life, and other servers would take its runs for lost.
+struct Aftermath {
+    runs: mpsc::UnboundedSender<Run>,
+    handle: JoinHandle<()>,
+}
+
+impl Aftermath {
+    fn new() -> Self {
+        let (runs, mut receiver) = mpsc::unbounded_channel::<Run>();
+        let handle = laravel::task::spawn(async move {
+            while let Some(run) = receiver.recv().await {
+                runner::finished(&run).await;
             }
+        });
+
+        Self { runs, handle }
+    }
+
+    fn of(&self, run: Run) {
+        // Its task only ends when nobody can send any more.
+        let _ = self.runs.send(run);
+    }
+
+    /// Waits until everything is done.
+    async fn ends(self) {
+        drop(self.runs);
+        if let Err(error) = self.handle.await {
+            laravel::report(laravel::Error::from(error));
         }
     }
 }
@@ -204,9 +261,9 @@ async fn one_ends(active: &mut Vec<Active>) {
 }
 
 /// A failed look isn't the end: the database may be back at the next one. In a test, nobody would see the error.
-fn note(mode: &Mode, result: laravel::Result<()>) -> laravel::Result<()> {
+fn note(real: bool, result: laravel::Result<()>) -> laravel::Result<()> {
     match result {
-        Err(error) if mode.real => {
+        Err(error) if real => {
             laravel::report(error);
             Ok(())
         }
@@ -228,8 +285,14 @@ async fn pass_on_orders(worker: &Worker, active: &[Active]) -> laravel::Result<(
         match runs.iter().find(|(id, _)| *id == run.run_id) {
             Some((_, None)) => {}
             Some((_, Some(_))) => run.orders.give(Order::Stop),
-            // Its task was deleted. A run that has just ended is missing as well, and doesn't listen any more.
-            None => run.orders.give(Order::Deleted),
+            // A run that has just ended is missing as well, and doesn't listen any more.
+            None => {
+                if let Some(task_id) = run.task_id
+                    && !Task::query().filter(Task::id.eq(task_id)).exists().await?
+                {
+                    run.orders.give(Order::Deleted);
+                }
+            }
         }
     }
 

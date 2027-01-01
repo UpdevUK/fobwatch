@@ -28,8 +28,8 @@
         {{ arguments(fields, problems) }}
         <div class="field">
             <label for="time_limit_minutes">{{ __("Time limit in minutes") }}</label>
-            <input id="time_limit_minutes" name="time_limit_minutes" value="{{ time_limit_minutes or "" }}" inputmode="numeric" autocomplete="off"{% if problems.time_limit_minutes %} aria-invalid="true"{% endif %} aria-describedby="time_limit_minutes-help">
-            {% if problems.time_limit_minutes %}<p class="problem">{{ __(problems.time_limit_minutes) }}</p>{% endif %}
+            <input id="time_limit_minutes" name="time_limit_minutes" value="{{ time_limit_minutes or "" }}" inputmode="numeric" autocomplete="off"{% if problems.time_limit_minutes %} aria-invalid="true"{% endif %} aria-describedby="time_limit_minutes-help{% if problems.time_limit_minutes %} time_limit_minutes-problem{% endif %}">
+            {% if problems.time_limit_minutes %}<p class="problem" id="time_limit_minutes-problem">{{ __(problems.time_limit_minutes) }}</p>{% endif %}
             <p class="help" id="time_limit_minutes-help">{{ __("Leave it blank for no limit.") }}</p>
         </div>
         </div>

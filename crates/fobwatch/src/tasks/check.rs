@@ -2,13 +2,12 @@ use laravel::validation::{InvalidInput, Validate, ValidationError};
 
 use super::TaskSettings;
 use crate::commands::{Arguments, Catalogue};
+use crate::settings::MOST_DAYS;
 use crate::timing;
 
 /// The longest time limit: a year.
 const MOST_MINUTES: u32 = 366 * 24 * 60;
 const MOST_RUNS: u32 = 1_000_000;
-/// A hundred years.
-const MOST_DAYS: u32 = 36_525;
 
 /// What the framework's own rules check.
 #[derive(Validate)]
@@ -42,6 +41,9 @@ pub(super) async fn settings(mut settings: TaskSettings) -> Result<TaskSettings,
         problems.add("description", "Say what this task does.");
     } else if settings.description.chars().count() > 255 {
         problems.add("description", "Use at most 255 characters.");
+    } else if settings.description.contains(char::is_control) {
+        // It becomes the subject of emails.
+        problems.add("description", "Write it in one line, without control characters.");
     }
     command(&settings.command, &settings.arguments, &mut problems);
     timing(&mut settings, &mut problems);
@@ -124,6 +126,7 @@ fn limit(field: &str, value: Option<u32>, most: u32, problems: &mut InvalidInput
 }
 
 fn timing(settings: &mut TaskSettings, problems: &mut InvalidInput) {
+    settings.timing.tidy();
     // The server's list of zones spells them in its own way. Saving that spelling keeps comparisons simple.
     match timing::find_zone(&settings.timezone) {
         Ok(zone) => {

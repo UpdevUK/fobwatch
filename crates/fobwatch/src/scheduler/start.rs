@@ -1,6 +1,6 @@
 use laravel::time::Timestamp;
 
-use super::Active;
+use super::{Active, Shift};
 use crate::models::{Run, RunKind, RunStatus, Task};
 use crate::runner::record::{self, Claimed, Worker};
 use crate::runner::{self, Orders};
@@ -15,12 +15,7 @@ const ASKED_MINUTES: i64 = 10;
 /// Starts as many waiting runs as this server has room for, the oldest first.
 ///
 /// Nobody owns a waiting run. If the server that added it goes away, another one starts it.
-pub(super) async fn waiting(
-    worker: &Worker,
-    limit: usize,
-    active: &mut Vec<Active>,
-    patient: bool,
-) -> laravel::Result<()> {
+pub(super) async fn waiting(shift: &mut Shift, limit: usize) -> laravel::Result<()> {
     let mut runs = Run::query().filter(Run::status.eq(RunStatus::Waiting)).get().await?;
     if runs.is_empty() {
         return Ok(());
@@ -31,31 +26,40 @@ pub(super) async fn waiting(
     // be exceeded for a while.
     let running = Run::query()
         .filter(Run::status.eq(RunStatus::Running))
-        .filter(Run::server.eq(&worker.server))
+        .filter(Run::server.eq(&shift.worker.server))
         .count()
         .await?;
     let mut free = limit.saturating_sub(usize::try_from(running).unwrap_or(usize::MAX));
 
+    let mut failed = None;
     for run in runs {
-        if let Some(reason) = expired(&run) {
-            skip(&run, &reason).await?;
-            continue;
-        }
-        let elsewhere = !run.server_key.is_empty() && run.server_key != worker.server;
-        if elsewhere || free == 0 {
-            continue;
-        }
-        if let Some(started) = start(run, worker, patient).await? {
-            active.push(started);
-            free -= 1;
+        let elsewhere = !run.server_key.is_empty() && run.server_key != shift.worker.server;
+        let result = if let Some(reason) = expired(&run) {
+            skip(shift, &run, &reason).await
+        } else if elsewhere || free == 0 {
+            Ok(())
+        } else {
+            start(shift, run).await.map(|started| {
+                if let Some(started) = started {
+                    shift.active.push(started);
+                    free -= 1;
+                }
+            })
+        };
+        // The others can still start.
+        if let Err(error) = result
+            && let Some(error) = failed.replace(error)
+        {
+            laravel::report(error);
         }
     }
 
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 /// Starts a run, unless something has changed since it was added.
-async fn start(run: Run, worker: &Worker, patient: bool) -> laravel::Result<Option<Active>> {
+async fn start(shift: &Shift, run: Run) -> laravel::Result<Option<Active>> {
+    let worker = &shift.worker;
     let mut active_key = None;
     if let Some(task_id) = run.task_id {
         // Deleted in the meantime, and its runs with it.
@@ -63,16 +67,16 @@ async fn start(run: Run, worker: &Worker, patient: bool) -> laravel::Result<Opti
             return Ok(None);
         };
         if run.kind == RunKind::Scheduled && !task.enabled {
-            skip(&run, "The task was switched off before it started.").await?;
+            skip(shift, &run, "The task was switched off before it started.").await?;
             return Ok(None);
         }
         if run.kind == RunKind::Scheduled && tasks::current_pause().await?.is_some() {
-            skip(&run, "All tasks were paused before it started.").await?;
+            skip(shift, &run, "All tasks were paused before it started.").await?;
             return Ok(None);
         }
         if task.prevent_overlap {
             if is_running(&task, worker).await? {
-                skip(&run, OVERLAPS).await?;
+                skip(shift, &run, OVERLAPS).await?;
                 return Ok(None);
             }
             active_key = Some(if task.every_server {
@@ -85,16 +89,22 @@ async fn start(run: Run, worker: &Worker, patient: bool) -> laravel::Result<Opti
 
     match record::claim(run.id, worker, active_key.as_deref()).await? {
         Claimed::Ours(claim) => {
-            let run_id = run.id;
+            let (run_id, task_id) = (run.id, run.task_id);
             let (orders, receiver) = Orders::new();
+            shift.signals.reach(&orders);
             // In a task of its own, so that a slow query of one doesn't keep the others from starting.
-            let handle = laravel::task::spawn(runner::run(run, claim, receiver, patient));
+            let handle = laravel::task::spawn(runner::run(run, claim, receiver, shift.mode.real));
 
-            Ok(Some(Active { run_id, orders, handle }))
+            Ok(Some(Active {
+                run_id,
+                task_id,
+                orders,
+                handle,
+            }))
         }
         Claimed::Gone => Ok(None),
         Claimed::Overlaps => {
-            skip(&run, OVERLAPS).await?;
+            skip(shift, &run, OVERLAPS).await?;
             Ok(None)
         }
     }
@@ -114,9 +124,9 @@ async fn is_running(task: &Task, worker: &Worker) -> laravel::Result<bool> {
     running.exists().await
 }
 
-async fn skip(run: &Run, reason: &str) -> laravel::Result<()> {
+async fn skip(shift: &Shift, run: &Run, reason: &str) -> laravel::Result<()> {
     if let Some(run) = record::skip(run.id, reason).await? {
-        runner::finished(&run).await;
+        shift.aftermath.of(run);
     }
 
     Ok(())

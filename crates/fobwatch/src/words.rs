@@ -122,6 +122,15 @@ pub(crate) fn settings(settings: &TaskSettings, catalogue: &Catalogue) -> Vec<(S
     ]
 }
 
+/// When messages are sent.
+pub(crate) fn when_told(notify_on: NotifyOn) -> String {
+    match notify_on {
+        NotifyOn::EveryRun => lang::get!("After every run"),
+        NotifyOn::Failure => lang::get!("When a run fails"),
+        NotifyOn::FailureAndRecovery => lang::get!("When a run fails, and when it works again"),
+    }
+}
+
 /// Who gets the results, and when. None if nobody does.
 pub(crate) fn told(notify_on: NotifyOn, email: Option<&str>, phone: Option<&str>, slack: bool) -> Option<String> {
     let who: Vec<String> = [

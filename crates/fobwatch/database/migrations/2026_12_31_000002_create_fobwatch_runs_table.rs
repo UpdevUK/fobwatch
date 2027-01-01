@@ -14,7 +14,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.string("command");
             table.long_text("arguments").nullable();
             // For people: the whole line, without the secrets.
-            table.text("command_line");
+            table.long_text("command_line");
             table.integer("time_limit_minutes").nullable();
 
             table.timestamp("due_at").nullable();
@@ -39,6 +39,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
 
             table.timestamp("started_at").nullable();
             table.timestamp("finished_at").nullable();
+            // Stays when the run gets its real result.
+            table.timestamp("lost_at").nullable();
             table.big_integer("duration_ms").nullable();
             table.integer("exit_code").nullable();
             table.timestamp("created_at");

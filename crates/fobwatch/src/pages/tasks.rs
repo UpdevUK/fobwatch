@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use super::layout::Layout;
 use super::recent::{self, Recent};
-use super::{back_with, sender};
+use super::{DONE, PROBLEM, sender};
 use crate::cleaning::KEEP_SKIPPED;
 use crate::models::{Run, RunStatus, Task};
 use crate::outlook::{Next, Starts};
@@ -150,7 +150,12 @@ pub async fn index(Query(filter): Query<Filter>, request: Request) -> laravel::R
 }
 
 pub async fn run(Params(task): Params<i64>, request: Request) -> laravel::Result<Redirect> {
-    back_with(start(task, sender(&request)).await)
+    let result = start(task, sender(&request)).await;
+
+    back_with(task, result, |task, why| {
+        lang::get!("“:task” can't start. :why", task = task, why = why)
+    })
+    .await
 }
 
 async fn start(task: i64, by: ChangedBy) -> Result<String, ValidationError> {
@@ -166,18 +171,47 @@ async fn start(task: i64, by: ChangedBy) -> Result<String, ValidationError> {
 pub async fn enable(Params(task): Params<i64>, request: Request) -> laravel::Result<Redirect> {
     let result = tasks::enable(task, sender(&request)).await;
 
-    back_with(result.map(|task| lang::get!("“:task” is on.", task = task.description)))
+    let done = result.map(|task| lang::get!("“:task” is on.", task = task.description));
+
+    back_with(task, done, |task, why| {
+        lang::get!("“:task” can't be switched on. :why", task = task, why = why)
+    })
+    .await
 }
 
 pub async fn disable(Params(task): Params<i64>, request: Request) -> laravel::Result<Redirect> {
     let result = tasks::disable(task, sender(&request)).await;
 
-    back_with(result.map(|task| {
+    let done = result.map(|task| {
         lang::get!(
             "“:task” is off and no longer starts on its schedule.",
             task = task.description
         )
-    }))
+    });
+
+    back_with(task, done, |task, why| {
+        lang::get!("“:task” can't be switched off. :why", task = task, why = why)
+    })
+    .await
+}
+
+/// Goes back to the page that the request came from, and says there what happened. `refused` puts the name of the task
+/// and the problems into a sentence.
+async fn back_with(
+    task: i64,
+    result: Result<String, ValidationError>,
+    refused: impl FnOnce(String, String) -> String,
+) -> laravel::Result<Redirect> {
+    match result {
+        Ok(done) => Ok(Redirect::back().with(DONE, done)),
+        Err(ValidationError::Invalid(problems)) => {
+            let task = Task::find_or_fail(task).await?;
+            let sentence = refused(task.description, tasks::in_words(&problems));
+
+            Ok(Redirect::back().with(PROBLEM, sentence))
+        }
+        Err(ValidationError::Failed(error)) => Err(error),
+    }
 }
 
 impl Filter {

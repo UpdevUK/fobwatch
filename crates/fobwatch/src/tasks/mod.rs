@@ -26,6 +26,8 @@ mod pause;
 mod run;
 mod settings;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::str::Uuid;
@@ -48,19 +50,29 @@ pub(crate) async fn check(settings: TaskSettings) -> Result<TaskSettings, Valida
 pub(crate) fn cannot_run(command: &str, arguments: &Arguments) -> Option<String> {
     let mut problems = InvalidInput::new();
     check::command(command, arguments, &mut problems);
+
+    Some(in_words(&problems)).filter(|words| !words.is_empty())
+}
+
+/// All messages about what was refused, one after the other. Away from its field, the message about an argument has to
+/// name it.
+pub(crate) fn in_words(problems: &InvalidInput) -> String {
     let messages: Vec<String> = problems
         .errors()
         .iter()
         .flat_map(|(field, messages)| {
             let argument = field.strip_prefix("arguments.");
-            messages.iter().map(move |message| match argument {
-                Some(name) => format!("{name}: {message}"),
-                None => message.clone(),
+            messages.iter().map(move |message| {
+                let message = laravel::lang::get!(message.as_str());
+                match argument {
+                    Some(name) => format!("{name}: {message}"),
+                    None => message,
+                }
             })
         })
         .collect();
 
-    (!messages.is_empty()).then(|| messages.join(" "))
+    messages.join(" ")
 }
 
 /// Creates a task.
@@ -126,6 +138,63 @@ pub async fn update(id: i64, settings: TaskSettings, by: impl Into<ChangedBy>) -
     replaced.tell(&by).await;
 
     Ok(replaced.task)
+}
+
+/// The field that a page looks for if [`changed()`] refused something.
+pub(crate) const CHANGED: &str = "changed";
+
+/// As [`update()`], but refuses it if somebody has changed the task since it was read.
+pub(crate) async fn update_seen(
+    seen: &Task,
+    settings: TaskSettings,
+    by: impl Into<ChangedBy>,
+) -> Result<Task, ValidationError> {
+    let by = by.into();
+    let settings = check::settings(settings).await?;
+    let replaced = db::transaction(async |_| {
+        let now = Task::query()
+            .filter(Task::id.eq(seen.id))
+            .lock_for_update()
+            .first_or_fail()
+            .await?;
+        if state(&now) != state(seen) {
+            return Err(changed().into());
+        }
+
+        replace(seen.id, &settings, &by).await
+    })
+    .await
+    .map_err(refused)?;
+    replaced.tell(&by).await;
+
+    Ok(replaced.task)
+}
+
+/// Says that somebody else was quicker.
+pub(crate) fn changed() -> ValidationError {
+    let mut problems = InvalidInput::new();
+    problems.add(
+        CHANGED,
+        "Somebody else has changed this task since you opened this page. Nothing of yours has been saved. If you save again, your settings replace theirs.",
+    );
+
+    ValidationError::Invalid(problems)
+}
+
+/// Stands for the settings of a task as they are saved. A page can show it, because the secrets go in encrypted.
+pub(crate) fn state(task: &Task) -> String {
+    let mut hasher = DefaultHasher::new();
+    (
+        (&task.description, &task.command, &task.sealed_arguments, &task.timezone),
+        task.stored_timing.to_string(),
+        (task.enabled, task.prevent_overlap, task.every_server),
+        (task.time_limit_minutes, task.keep_runs, task.keep_days),
+        serde_json::to_string(&task.notify_on).ok(),
+        (&task.email, &task.phone, &task.sealed_slack_webhook),
+    )
+        .hash(&mut hasher);
+
+    format!("{:016x}", hasher.finish())
 }
 
 /// A task that got new settings.
@@ -213,7 +282,15 @@ pub async fn delete(id: i64, by: impl Into<ChangedBy>) -> Result<(), ValidationE
 pub async fn enable(id: i64, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
     let by = by.into();
     let task = Task::find_or_fail(id).await.map_err(ValidationError::Failed)?;
-    let mut settings = task.settings().map_err(ValidationError::Failed)?;
+    let Ok(mut settings) = task.settings() else {
+        let mut problems = InvalidInput::new();
+        problems.add(
+            "enabled",
+            "Some of its settings can't be read. Edit the task to enter them again.",
+        );
+
+        return Err(ValidationError::Invalid(problems));
+    };
     settings.enabled = true;
     check::settings(settings).await?;
 

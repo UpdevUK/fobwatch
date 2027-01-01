@@ -69,6 +69,16 @@ impl AllowedCommand<'_> {
         self.check_each(arguments, &mut problems);
 
         let words = line(self.definition, arguments);
+        if words.iter().map(String::len).sum::<usize>() > MOST_BYTES {
+            let length = |argument: &&clap::Arg| -> usize {
+                let values = arguments.get(argument.get_id().as_str()).unwrap_or_default();
+                values.iter().map(String::len).sum()
+            };
+            problems.add(
+                listed(self.definition).max_by_key(length),
+                "This is too long. All arguments together can have about 100,000 characters.",
+            );
+        }
         match self.parse(&words) {
             Err(error) => {
                 let mut named = blamed(self.definition, &error).peekable();
@@ -149,6 +159,10 @@ impl AllowedCommand<'_> {
                 }
                 continue;
             };
+            if kind(argument) == FieldKind::Tick && !values.is_empty() {
+                // Otherwise a `false` would switch it on.
+                problems.add(Some(argument), "This is a switch, so it takes no value.");
+            }
             if values.is_empty() && argument.is_required_set() && argument.is_positional() {
                 problems.add(Some(argument), "Fill this in.");
             }
@@ -206,6 +220,9 @@ impl AllowedCommand<'_> {
         }
     }
 }
+
+/// How long the words of a command line can be together. Linux starts no program with a word of more than 128 kilobytes.
+const MOST_BYTES: usize = 100_000;
 
 /// How often a flag can be repeated. More makes no sense, and `4000000000` would fill the memory.
 const MOST_FLAGS: usize = 9;

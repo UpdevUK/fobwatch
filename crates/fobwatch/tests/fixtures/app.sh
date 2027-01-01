@@ -31,6 +31,11 @@ case $command in
         trap 'echo "not now"' TERM
         echo "ready"
         while :; do sleep 0.2; done ;;
+    demo:parent)
+        # The command itself obeys the order to end. The program that it has started doesn't, and says when it is ready.
+        trap 'exit 0' TERM
+        sh -c 'trap "" TERM; echo $$; while :; do sleep 0.1; done' &
+        while :; do sleep 0.1; done ;;
     demo:killed)
         echo "ready"
         sleep 0.3

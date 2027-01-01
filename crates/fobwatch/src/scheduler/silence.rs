@@ -4,9 +4,9 @@ use std::time::Duration;
 use laravel::db;
 use tokio::time::Instant;
 
+use super::Shift;
 use crate::models::RunStatus::Running;
-use crate::runner;
-use crate::runner::record::{self, Worker};
+use crate::runner::record;
 
 /// How long a run may be silent before it counts as lost. Its process gives a sign of life every 15 seconds.
 const LOST_AFTER: Duration = Duration::from_secs(45);
@@ -32,9 +32,10 @@ struct Seen {
 }
 
 impl Watch {
-    /// Looks at the runs of all other processes, and records which of them are lost.
-    pub(super) async fn look(&mut self, worker: &Worker) -> laravel::Result<()> {
-        let (owner, running) = (&worker.owner, Running);
+    /// Looks at the runs of all other processes, and records which of them are lost. Without `takes_new`, it only looks at
+    /// those that it knows, because it could go on like this for ever.
+    pub(super) async fn look(&mut self, shift: &Shift, takes_new: bool) -> laravel::Result<()> {
+        let (owner, running) = (&shift.worker.owner, Running);
         let runs = db::query!("SELECT id, beats FROM fobwatch_runs WHERE status = {running} AND owner <> {owner}")
             .select_as::<(i64, i64)>()
             .await;
@@ -47,9 +48,9 @@ impl Watch {
             }
         };
 
-        for (run_id, beats) in self.silent(&runs, Instant::now()) {
+        for (run_id, beats) in self.silent(&runs, takes_new, Instant::now()) {
             if let Some(run) = record::lose(run_id, beats).await? {
-                runner::finished(&run).await;
+                shift.aftermath.of(run);
             }
         }
 
@@ -62,7 +63,7 @@ impl Watch {
     }
 
     /// Notes the signs of life, and returns the runs that have been silent for too long.
-    fn silent(&mut self, runs: &[(i64, i64)], now: Instant) -> Vec<(i64, i64)> {
+    fn silent(&mut self, runs: &[(i64, i64)], takes_new: bool, now: Instant) -> Vec<(i64, i64)> {
         if self.looked.is_some_and(|looked| now - looked > LONG_GAP) {
             self.seen.clear();
         }
@@ -71,6 +72,9 @@ impl Watch {
 
         let mut silent = Vec::new();
         for &(id, beats) in runs {
+            if !takes_new && !self.seen.contains_key(&id) {
+                continue;
+            }
             let seen = self.seen.entry(id).or_insert(Seen {
                 beats,
                 since: now,
@@ -109,7 +113,7 @@ mod tests {
         let silent = looks
             .iter()
             .map(|(second, runs)| {
-                let silent = watch.silent(runs, start + Duration::from_secs(*second));
+                let silent = watch.silent(runs, true, start + Duration::from_secs(*second));
                 silent.into_iter().map(|(id, _)| id).collect()
             })
             .collect();
@@ -146,6 +150,20 @@ mod tests {
     fn a_gap_in_its_own_looks_proves_nothing() {
         let (silent, _) = looks(&[(0, &[(1, 5)]), (15, &[(1, 5)]), (90, &[(1, 5)]), (105, &[(1, 5)])]);
         assert!(silent.iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn at_the_end_it_only_waits_for_what_it_knows() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        assert!(watch.silent(&[(1, 5)], true, start).is_empty());
+        for second in [15, 30] {
+            let silent = watch.silent(&[(1, 5), (2, 1)], false, start + Duration::from_secs(second));
+            assert!(silent.is_empty() && watch.is_unsure());
+        }
+        let silent = watch.silent(&[(1, 5), (2, 1)], false, start + Duration::from_secs(45));
+        assert_eq!(silent, [(1, 5)]);
+        assert!(!watch.is_unsure());
     }
 
     #[test]

@@ -80,11 +80,95 @@ impl Long {
     }
 }
 
+/// Back up the files
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:backup")]
+pub struct Backup {
+    /// What the names of the files start with
+    #[arg(long, default_value = "backup-")]
+    prefix: String,
+    /// Sign in, with another token than the usual one if you like
+    #[arg(long, num_args = 0..=1)]
+    login_token: Option<Option<String>>,
+    /// What it is for
+    #[arg(long)]
+    note: Option<String>,
+}
+
+#[laravel::console::command]
+impl Backup {
+    async fn handle(self) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum Format {
+    Csv,
+    #[value(alias = "xlsx")]
+    Excel,
+    #[value(hide = true)]
+    Xml,
+}
+
+/// Write the orders to files
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:export")]
+pub struct Export {
+    /// The kind of file
+    #[arg(long, value_enum, ignore_case = true)]
+    format: Option<Format>,
+    /// Other kinds beside it
+    #[arg(long, value_enum)]
+    also: Vec<Format>,
+    /// The first lines of each file
+    #[arg(long)]
+    line: Vec<String>,
+}
+
+#[laravel::console::command]
+impl Export {
+    async fn handle(self) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
+/// Convert the files
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:convert")]
+pub struct Convert {
+    /// The kinds of keys to look for
+    #[arg(long, value_enum)]
+    key_types: Vec<Format>,
+    /// Look for tokens, or only for some kinds
+    #[arg(long, value_enum, num_args = 0..)]
+    token_types: Option<Vec<Format>>,
+    /// Pack the files, or only some kinds
+    #[arg(long, value_enum, num_args = 0..)]
+    pack: Option<Vec<Format>>,
+    /// What stands between the columns
+    #[arg(long, value_parser = [",", "\t", ""], default_value = ",")]
+    separator: String,
+    /// What else can stand there
+    #[arg(long, value_parser = [",", "\t", ""])]
+    others: Vec<String>,
+}
+
+#[laravel::console::command]
+impl Convert {
+    async fn handle(self) -> laravel::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn add(commands: &mut Commands) {
     commands
         .add::<Report>()
         .add::<Clear>()
         .add::<Slow>()
         .add::<Exit>()
-        .add::<Long>();
+        .add::<Long>()
+        .add::<Backup>()
+        .add::<Export>()
+        .add::<Convert>();
 }

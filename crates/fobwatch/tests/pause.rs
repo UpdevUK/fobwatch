@@ -107,9 +107,16 @@ async fn refuses_a_time_that_has_passed(app: Application) -> laravel::Result<()>
         };
         assert_eq!(found.errors().keys().collect::<Vec<_>>(), ["until"]);
     }
+    // At the end of the calendar, no next run could be found.
+    let far = "9999-12-01T09:00:00Z".parse::<Timestamp>()?;
+    assert!(tasks::pause(Some(far), "test").await.is_err());
     assert_eq!(Pause::query().count().await?, 0);
 
     Ok(())
+}
+
+fn fobwatch_time(moment: Timestamp) -> String {
+    moment.strftime("%-d %b %Y, %H:%M (UTC)").to_string()
 }
 
 async fn pauses_from_the_command_line(app: Application) -> laravel::Result<()> {
@@ -131,6 +138,10 @@ async fn pauses_from_the_command_line(app: Application) -> laravel::Result<()> {
         .await
         .assert_successful()
         .assert_error_output_contains("9 Jul 2026, 16:00 (UTC)");
+    run("fobwatch:pause --until '+30 minutes'")
+        .await
+        .assert_successful()
+        .assert_error_output_contains(&fobwatch_time(start() + 30.minutes()));
     let pause = tasks::current_pause().await?.unwrap();
     assert_eq!(pause.paused_by_name.as_deref(), Some("the command line"));
 

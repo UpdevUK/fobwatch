@@ -46,8 +46,9 @@ impl OneOff {
 
 /// Runs a task now, whether it is due or not. That also works for a task that is switched off, and during a pause.
 ///
-/// The scheduler starts it at its next look, which takes `FOBWATCH_PICKUP_SECONDS` at most. If no scheduler does so within
-/// ten minutes, the run is skipped.
+/// The scheduler starts it when it next looks for runs, every `FOBWATCH_PICKUP_SECONDS`. It doesn't look in the last
+/// seconds of a minute, and if all its places are taken, the run waits. A run that no scheduler has started within ten
+/// minutes is skipped.
 ///
 /// # Errors
 ///

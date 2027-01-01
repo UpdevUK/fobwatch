@@ -5,7 +5,7 @@ use laravel::validation::{InvalidInput, ValidationError};
 use laravel::view::View;
 
 use super::layout::Layout;
-use super::{DONE, in_words, sender, tasks as list};
+use super::{DONE, sender, tasks as list};
 use crate::{FobwatchConfig, moment, tasks};
 
 /// How long a pause can last, in minutes.
@@ -44,7 +44,7 @@ pub async fn store(request: Request) -> laravel::Result<Response> {
             .with(DONE, lang::get!("All tasks are paused."))
             .into_response()),
         Err(ValidationError::Invalid(problems)) => {
-            let page = form(&request, &input, Some(in_words(&problems))).await?;
+            let page = form(&request, &input, Some(tasks::in_words(&problems))).await?;
             Ok(page.with_status(422).into_response())
         }
         Err(ValidationError::Failed(error)) => Err(error),

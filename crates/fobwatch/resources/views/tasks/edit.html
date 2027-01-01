@@ -17,6 +17,11 @@
 {% if problems[name] %}<p class="problem" id="{{ name }}-problem">{{ __(problems[name]) }}</p>{% endif %}
 {% endmacro %}
 
+{# Connects a field or a group of them with what is wrong. #}
+{% macro about(name) %}
+{%- if problems[name] %} aria-invalid="true" aria-describedby="{{ name }}-problem"{% endif -%}
+{% endmacro %}
+
 {% macro tick(name, label, on, help="") %}
 {% set problem = problems[name] %}
 {% set hints = [name ~ "-help" if help, name ~ "-problem" if problem]|select|join(" ") %}
@@ -41,7 +46,9 @@
 {{ trail([(__("Tasks"), route("fobwatch::pages::tasks::index"))]) }}
 {% endif %}
 <div class="head"><h1>{{ title }}</h1></div>
-{% if problems %}
+{% if problems.changed %}
+<div class="notice bad" role="alert"><p>{{ __(problems.changed) }} <a href="{{ route("fobwatch::pages::task::show", task.id) }}">{{ __("Open the task") }}</a></p></div>
+{% elif problems %}
 <div class="notice bad" role="alert"><p>{{ __("Nothing has been saved. Please correct the fields marked below.") }}</p></div>
 {% endif %}
 {% for note in notes %}
@@ -51,6 +58,7 @@
 <form class="form" method="post" action="{{ address }}" data-preview="{{ route("fobwatch::pages::edit::preview") }}">
     {{ csrf_field() }}
     <input type="hidden" name="command" value="{{ command.name }}">
+    {% if seen %}<input type="hidden" name="seen" value="{{ seen }}">{% endif %}
 
     <section aria-labelledby="what">
         <header>
@@ -85,7 +93,7 @@
             {% endfor %}
         </p>
 
-        <fieldset class="options">
+        <fieldset class="options"{{ about("timing.every") }}>
             <legend>{{ __("How often") }}</legend>
             {{ said("timing.every") }}
             <div class="option">
@@ -108,7 +116,7 @@
             <div class="option">
                 <label class="choice"><input type="radio" name="timing[every]" value="minutes"{% if form.timing.every == "minutes" %} checked{% endif %}> {{ __("Every few minutes") }}</label>
                 <div class="detail">
-                    <select name="timing[minutes]" aria-label="{{ __("Interval in minutes") }}">
+                    <select name="timing[minutes]" aria-label="{{ __("Interval in minutes") }}"{{ about("timing.minutes") }}>
                         {% for step in minute_steps %}
                         <option value="{{ step }}"{% if form.timing.minutes == step|string %} selected{% endif %}>{{ trans_choice(step, "every minute", "every :count minutes") }}</option>
                         {% endfor %}
@@ -134,7 +142,7 @@
                 </div>
                 <div class="option">
                     <label class="choice"><input type="radio" name="timing[days]" value="week"{% if form.timing.days == "week" %} checked{% endif %}> {{ __("On days of the week") }}</label>
-                    <div class="detail chips">
+                    <div class="detail chips" role="group" aria-label="{{ __("Days of the week") }}"{{ about("timing.weekdays") }}>
                         {% for value, label in [("monday", __("Monday")), ("tuesday", __("Tuesday")), ("wednesday", __("Wednesday")), ("thursday", __("Thursday")), ("friday", __("Friday")), ("saturday", __("Saturday")), ("sunday", __("Sunday"))] %}
                         <label><input type="checkbox" name="timing[weekdays][]" value="{{ value }}"{% if value in form.timing.weekdays %} checked{% endif %}><span>{{ label }}</span></label>
                         {% endfor %}
@@ -155,7 +163,7 @@
 
             <details{% if form.timing.months or problems["timing.months"] %} open{% endif %}>
                 <summary>{{ __("Only in some months") }}</summary>
-                <fieldset class="chips" aria-label="{{ __("Months") }}">
+                <fieldset class="chips" aria-label="{{ __("Months") }}"{{ about("timing.months") }}>
                     {% for label in [__("January"), __("February"), __("March"), __("April"), __("May"), __("June"), __("July"), __("August"), __("September"), __("October"), __("November"), __("December")] %}
                     <label><input type="checkbox" name="timing[months][]" value="{{ loop.index }}"{% if loop.index|string in form.timing.months %} checked{% endif %}><span>{{ label }}</span></label>
                     {% endfor %}
@@ -165,17 +173,17 @@
             </details>
         </div>
 
-        <details{% if form.timing.window in ["between", "outside"] %} open{% endif %}>
+        <details{% if form.timing.window in ["between", "outside"] or problems["timing.window"] %} open{% endif %}>
             <summary>{{ __("Only at some times of the day") }}</summary>
             <div class="detail">
-                <select name="timing[window]" aria-label="{{ __("Times of the day") }}">
+                <select name="timing[window]" aria-label="{{ __("Times of the day") }}"{{ about("timing.window") }}>
                     {% for value, label in [("all", __("All day")), ("between", __("Only between")), ("outside", __("Not between"))] %}
                     <option value="{{ value }}"{% if form.timing.window == value %} selected{% endif %}>{{ label }}</option>
                     {% endfor %}
                 </select>
-                <input type="time" name="timing[start]" value="{{ form.timing.start or "" }}" aria-label="{{ __("Start") }}">
+                <input type="time" name="timing[start]" value="{{ form.timing.start or "" }}" aria-label="{{ __("Start") }}"{{ about("timing.window") }}>
                 <span>{{ __("and") }}</span>
-                <input type="time" name="timing[end]" value="{{ form.timing.end or "" }}" aria-label="{{ __("End") }}">
+                <input type="time" name="timing[end]" value="{{ form.timing.end or "" }}" aria-label="{{ __("End") }}"{{ about("timing.window") }}>
             </div>
             <p class="help">{{ __("The end can be after midnight.") }}</p>
             {{ said("timing.window") }}
@@ -223,7 +231,7 @@
             <p class="help">{{ __("Leave the addresses blank if nobody needs a message.") }}</p>
         </header>
         <div>
-        <fieldset>
+        <fieldset{{ about("notify_on") }}>
             <legend>{{ __("Send a message") }}</legend>
             {% for value, label in [
                 ("every_run", __("After every run")),

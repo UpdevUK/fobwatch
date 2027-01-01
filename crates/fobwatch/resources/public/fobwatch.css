@@ -16,7 +16,7 @@
     --good: light-dark(#17a085, #1f9e86);
     --bad: light-dark(#c22f25, #e5584c);
     --busy: light-dark(#2b66c4, #5a92e8);
-    --idle: light-dark(#a3a9b3, #5d6470);
+    --idle: light-dark(#868d98, #6a7280);
     --bad-text: light-dark(#b3261e, #ff9d94);
     --good-back: light-dark(#eefaf6, #10231f);
     --good-line: light-dark(#bfe6db, #1f463d);
@@ -75,7 +75,7 @@ button:hover, .button:hover { background: var(--hover); border-color: var(--edge
 button:active, .button:active { transform: translateY(1px); }
 button.main, .button.main { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 button.main:hover, .button.main:hover { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
-button.danger { background: light-dark(#b3261e, #d2473c); border-color: transparent; color: #ffffff; }
+button.danger { background: light-dark(#b3261e, #cc4338); border-color: transparent; color: #ffffff; }
 button.danger:hover { background: light-dark(#9a1f18, #be3d33); }
 .button.quiet { background: none; border-color: transparent; color: var(--bad-text); }
 .button.quiet:hover { background: var(--bad-back); }

@@ -20,17 +20,18 @@ use std::time::Duration;
 
 use laravel::lang;
 use laravel::mail::{Address, Message};
+use laravel::notification;
 use laravel::notification::{ReceivesMail, ReceivesSlack, ReceivesSms};
 use laravel::slack::{self, Button, Route, Section};
 use laravel::sms::PhoneNumber;
 use laravel::view::{data, view};
-use laravel::{db, notification};
 
-use crate::models::RunStatus::{Running, Skipped, Stopped, Waiting};
-use crate::models::{NotifyOn, Run, RunKind, RunOutput, Task};
-use crate::{moment, pages, words};
+use crate::models::RunStatus::{CouldNotStart, Failed, Lost, Skipped, Stopped, Succeeded, TimedOut};
+use crate::models::{NotifyOn, Run, RunKind, RunOutput, RunStatus, Task};
+use crate::{moment, pages, panics, words};
 
-/// How much output an email shows. Mail services hide the rest of an email that is larger than 100 kilobytes.
+/// How much output an email shows, counted as HTML. Mail services hide the rest of an email that is larger than 100
+/// kilobytes.
 const OUTPUT_IN_MAIL: usize = 50_000;
 
 /// How long the scheduler waits. It takes a moment to put a message in the queue, but an application can have the queue
@@ -100,17 +101,21 @@ impl RunReport {
             None => format!("{app}: {}.", self.headline),
         };
 
-        // Each 160 characters cost another message.
-        words::shorten(&text, 300)
+        // Each 160 characters cost another message. With a single `…` in the text, it would be each 70.
+        words::shorten(&text, 298).replace('…', "...")
     }
 
     fn slack(&self, _: &Recipient) -> slack::Message {
-        let mut text = slack::markdown!("*{}*", self.headline);
-        if let Some(reason) = words::reason(&self.run) {
-            text = slack::markdown!("{}\n{}", text, words::shorten(&reason, 1000));
-        }
-        // Slack refuses fields of more than 2000 characters, after it has escaped some of them.
-        let mut section = Section::new(text).field(lang::get!("Command"), words::shorten(&self.run.command_line, 400));
+        // In a code span, Slack leaves stars and underscores alone. A backtick would end it, so one that looks the same
+        // takes its place. Fields can't have more than 2000 characters, after some of them were escaped.
+        let command = words::shorten(&self.run.command_line, 400)
+            .replace('`', "\u{2cb}")
+            .replace(char::is_control, " ");
+        let mut section = Section::new(words::reason(&self.run).map_or_else(
+            || words::status(self.run.status),
+            |reason| words::shorten(&reason, 1000),
+        ))
+        .field(lang::get!("Command"), slack::markdown!("`{command}`"));
         if let Some(took) = self.run.duration_ms.map(words::duration) {
             section = section.field(lang::get!("Took"), took);
         }
@@ -119,6 +124,8 @@ impl RunReport {
         }
 
         slack::Message::new(&self.headline)
+            // The most that Slack takes.
+            .header(words::shorten(&self.headline, 150))
             .section(section)
             .actions([Button::link(lang::get!("Open the run"), &self.link)])
             .context([laravel::config().app.name.clone()])
@@ -126,26 +133,27 @@ impl RunReport {
 }
 
 /// Sends the result of a run to whoever wants to know. Failures are reported, because the run is over anyway.
-///
-/// `corrected` says that the run counted as lost before.
-pub(crate) async fn send(run: &Run, corrected: bool) {
-    let sent = tokio::time::timeout(PATIENCE, async {
-        let Some((recipient, report)) = prepare(run, corrected).await? else {
-            return Ok(());
-        };
-        notification::to(&recipient).queue(report).await
-    });
-    match sent.await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => laravel::report(error),
-        Err(_) => laravel::report(laravel::Error::msg(format!(
-            "it took too long to send the result of run {}",
-            run.id
-        ))),
+pub(crate) async fn send(run: &Run) {
+    let (recipients, report) = match panics::catch(prepare(run)).await {
+        Ok(Some(prepared)) => prepared,
+        Ok(None) => return,
+        Err(error) => return laravel::report(error),
+    };
+    // Each on its own. If the mail server is down, the others still get their message.
+    for recipient in recipients {
+        let queued = panics::catch(async { notification::to(&recipient).queue(report.clone()).await });
+        match tokio::time::timeout(PATIENCE, queued).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => laravel::report(error),
+            Err(_) => laravel::report(laravel::Error::msg(format!(
+                "it took too long to send the result of run {}",
+                run.id
+            ))),
+        }
     }
 }
 
-async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Recipient, RunReport)>> {
+async fn prepare(run: &Run) -> laravel::Result<Option<(Vec<Recipient>, RunReport)>> {
     let never_ran = run.status == Skipped || (run.status == Stopped && run.started_at.is_none());
     let Some(task_id) = run.task_id.filter(|_| run.kind != RunKind::OneOff && !never_ran) else {
         return Ok(None);
@@ -159,7 +167,7 @@ async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Recipien
     let recovered = !run.status.is_failure()
         && run.status != Stopped
         && task.notify_on == NotifyOn::FailureAndRecovery
-        && (corrected || failed_before(task_id, run.id).await?);
+        && works_again(&task, run).await?;
     let wanted = match task.notify_on {
         NotifyOn::EveryRun => true,
         NotifyOn::Failure => run.status.is_failure(),
@@ -169,24 +177,43 @@ async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Recipien
         return Ok(None);
     }
 
-    let recipient = Recipient {
-        email: task.email.clone(),
-        phone: task.phone.clone(),
-        // The page of the task says that the address can't be read. The others still get their message.
-        slack: task
-            .slack_webhook()
-            .unwrap_or_else(|error| {
-                laravel::report(error);
-                None
-            })
-            .map(Route::webhook),
+    let nobody = Recipient {
+        email: None,
+        phone: None,
+        slack: None,
+    };
+    // The page of the task says that the address can't be read. The others still get their message.
+    let slack = task.slack_webhook().unwrap_or_else(|error| {
+        laravel::report(error);
+        None
+    });
+    let recipients = [
+        task.email.clone().map(|email| Recipient {
+            email: Some(email),
+            ..nobody.clone()
+        }),
+        task.phone.clone().map(|phone| Recipient {
+            phone: Some(phone),
+            ..nobody.clone()
+        }),
+        slack.map(|address| Recipient {
+            slack: Some(Route::webhook(address)),
+            ..nobody
+        }),
+    ];
+    // The same task can work on one server and fail on another.
+    let name = match &run.server {
+        Some(server) if task.every_server => {
+            lang::get!(":task on :server", task = task.description, server = server)
+        }
+        _ => task.description,
     };
     let headline = if recovered {
-        lang::get!(":task works again", task = task.description)
+        lang::get!(":task works again", task = name)
     } else {
-        words::headline(&task.description, run.status)
+        words::headline(&name, run.status)
     };
-    let output = if recipient.email.is_some() {
+    let output = if task.email.is_some() {
         RunOutput::query().filter(RunOutput::run_id.eq(run.id)).first().await?
     } else {
         None
@@ -197,7 +224,7 @@ async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Recipien
     });
 
     Ok(Some((
-        recipient,
+        recipients.into_iter().flatten().collect(),
         RunReport {
             task_id,
             run: run.clone(),
@@ -210,34 +237,66 @@ async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Recipien
     )))
 }
 
-/// Whether the last run before this one that says something about the task was a failure.
-async fn failed_before(task_id: i64, run_id: i64) -> laravel::Result<bool> {
-    let (waiting, running, skipped, stopped) = (Waiting, Running, Skipped, Stopped);
-    let status = db::query!(
-        "SELECT status FROM fobwatch_runs
-         WHERE task_id = {task_id} AND id < {run_id} AND status NOT IN ({waiting}, {running}, {skipped}, {stopped})
-         ORDER BY id DESC LIMIT 1"
-    )
-    .scalar::<crate::models::RunStatus>()
-    .await?;
+/// The results that say something about a task. Nobody learns from a run that was skipped or stopped whether it works.
+const RESULTS: [RunStatus; 5] = [Succeeded, Failed, TimedOut, CouldNotStart, Lost];
 
-    Ok(status.is_some_and(crate::models::RunStatus::is_failure))
+/// Whether a run that worked ends a time in which the task didn't.
+///
+/// Runs can overlap, so what counts is the order in which they ended. That is the order in which people heard of them.
+async fn works_again(task: &Task, run: &Run) -> laravel::Result<bool> {
+    let Some(ended) = run.finished_at else { return Ok(false) };
+    let runs = || {
+        let runs = Run::query().filter(Run::task_id.eq(task.id));
+        if task.every_server {
+            runs.filter(Run::server.eq(run.server.clone()))
+        } else {
+            runs
+        }
+    };
+    let before = runs()
+        .filter(Run::status.is_in(RESULTS))
+        .filter(Run::finished_at.lt(ended) | (Run::finished_at.eq(ended) & Run::id.lt(run.id)))
+        .order_by(Run::finished_at.desc())
+        .order_by(Run::id.desc())
+        .first()
+        .await?;
+    // People heard of each loss, whatever became of the run later. It can be this one.
+    let lost = runs()
+        .filter(Run::lost_at.le(ended))
+        .order_by(Run::lost_at.desc())
+        .first()
+        .await?;
+
+    Ok(match (before, lost) {
+        (Some(before), _) if before.status.is_failure() => true,
+        (Some(before), Some(lost)) => lost.id != before.id && lost.lost_at >= before.finished_at,
+        (None, Some(_)) => true,
+        (_, None) => false,
+    })
 }
 
-/// The end of a text, from the start of a line if that is near.
+/// The end of a text, from the start of a line if that is near. `most` limits what it takes as HTML.
 fn end(text: &str, most: usize) -> &str {
-    if text.len() <= most {
-        return text;
-    }
-
-    let mut start = text.len() - most;
-    while !text.is_char_boundary(start) {
-        start += 1;
-    }
-    let end = &text[start..];
+    let mut taken = 0;
+    let start = text
+        .char_indices()
+        .rev()
+        .take_while(|(_, character)| {
+            taken += match character {
+                '"' | '\'' | '/' => 6,
+                '&' => 5,
+                '<' | '>' => 4,
+                _ => character.len_utf8(),
+            };
+            taken <= most
+        })
+        .last()
+        .map_or(text.len(), |(start, _)| start);
+    let (before, end) = text.split_at(start);
+    let is_whole_line = before.is_empty() || before.ends_with('\n');
 
     match end.find('\n') {
-        Some(line) if line < 1000 => &end[line + 1..],
+        Some(line) if !is_whole_line && line < 1000 => &end[line + 1..],
         _ => end,
     }
 }
@@ -252,5 +311,8 @@ mod tests {
         assert_eq!(end("one\ntwo\n", 7), "two\n");
         assert_eq!(end("ööö", 3), "ö");
         assert_eq!(end("", 3), "");
+        // In an email, `<b>` takes 9 bytes.
+        assert_eq!(end("one\n<b>\n<b>\n", 20), "<b>\n<b>\n");
+        assert_eq!(end("one\n<b>\n<b>\n", 19), "<b>\n");
     }
 }

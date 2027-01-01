@@ -110,8 +110,21 @@
                 const [before, after] = [old, fresh].map((part) => part.querySelector('[data-output]'));
                 if (before && after) {
                     const atEnd = before.scrollHeight - before.scrollTop - before.clientHeight < 40;
-                    if (after.textContent.startsWith(before.textContent)) {
-                        before.append(after.textContent.slice(before.textContent.length));
+                    // Of a long output only the end is kept, so its beginning goes while more comes.
+                    before.normalize();
+                    const text = before.firstChild;
+                    const fits = (gone) => gone >= 0 && after.textContent.startsWith(text.data.slice(gone));
+                    const gone = text ? text.data.indexOf(after.textContent.slice(0, 500)) : -1;
+                    if (text && fits(0)) {
+                        text.appendData(after.textContent.slice(text.length));
+                    } else if (text && fits(gone)) {
+                        const { scrollTop, scrollHeight } = before;
+                        text.deleteData(0, gone);
+                        // The browser may already have moved, because the text got shorter.
+                        before.scrollTop = scrollTop - (scrollHeight - before.scrollHeight);
+                        text.appendData(after.textContent.slice(text.length));
+                        const note = fresh.querySelector('[data-note]');
+                        if (note && !old.querySelector('[data-note]')) before.before(note);
                     } else {
                         old.replaceWith(fresh);
                     }
@@ -131,11 +144,9 @@
                     document.querySelector('[data-broken]').hidden = false;
                     return;
                 }
-                if (!page.querySelector('[data-active]')) {
-                    const { says } = page.querySelector('[data-says]').dataset;
-                    document.querySelector('[data-announce]').textContent = says;
-                    document.title = `${says} · Fobwatch`;
-                }
+                const { says } = page.querySelector('[data-says]').dataset;
+                document.title = `${says} · Fobwatch`;
+                if (!page.querySelector('[data-active]')) document.querySelector('[data-announce]').textContent = says;
             }
             setTimeout(follow, 2000);
         };
@@ -168,8 +179,11 @@
     // A second click while the first is on its way would do the thing twice.
     document.addEventListener('submit', (event) => {
         if (event.defaultPrevented || event.target.method !== 'post') return;
-        if (event.target.dataset.sent) event.preventDefault();
-        event.target.dataset.sent = 'yes';
+        const { dataset } = event.target;
+        if (dataset.sent) return event.preventDefault();
+        dataset.sent = 'yes';
+        // Whoever stopped the page from loading can try again.
+        setTimeout(() => delete dataset.sent, 5000);
     });
     addEventListener('pageshow', () => {
         for (const form of document.querySelectorAll('[data-sent]')) delete form.dataset.sent;

@@ -17,8 +17,6 @@ mod upcoming;
 
 use laravel::container::Registrar;
 use laravel::http::MiddlewareGroup;
-use laravel::prelude::*;
-use laravel::validation::{InvalidInput, ValidationError};
 
 use self::access::sender;
 use crate::FobwatchConfig;
@@ -29,12 +27,7 @@ const PROBLEM: &str = "fobwatch_problem";
 
 /// Adds the pages. The access check runs after the other middleware, and always.
 pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, access: MiddlewareGroup) {
-    let path = app
-        .config()
-        .section::<FobwatchConfig>()
-        .path
-        .trim_matches('/')
-        .to_owned();
+    let path = app.config().section::<FobwatchConfig>().valid_path().to_owned();
 
     app.routing().web(move |route| {
         let mut group = route.prefix(&path);
@@ -71,24 +64,4 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
             route.post("/theme", theme::store);
         });
     });
-}
-
-/// Goes back to the page that the request came from, and says there what happened.
-fn back_with(result: Result<String, ValidationError>) -> laravel::Result<Redirect> {
-    match result {
-        Ok(done) => Ok(Redirect::back().with(DONE, done)),
-        Err(ValidationError::Invalid(problems)) => Ok(Redirect::back().with(PROBLEM, in_words(&problems))),
-        Err(ValidationError::Failed(error)) => Err(error),
-    }
-}
-
-/// All messages of what was refused, one after the other.
-fn in_words(problems: &InvalidInput) -> String {
-    let messages: Vec<&str> = problems
-        .errors()
-        .iter()
-        .flat_map(|(_, messages)| messages.iter().map(String::as_str))
-        .collect();
-
-    messages.join(" ")
 }

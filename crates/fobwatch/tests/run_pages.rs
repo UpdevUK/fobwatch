@@ -14,6 +14,7 @@ support::on_each_database! {
     shows_what_a_task_does
     says_what_keeps_a_task_from_working
     lists_the_runs_of_a_task
+    shows_when_a_task_runs_after_a_pause
     compares_how_long_the_runs_took
     shows_a_run
     follows_a_run
@@ -122,6 +123,16 @@ async fn says_what_keeps_a_task_from_working(app: Application) -> laravel::Resul
         .assert_see("Its Slack webhook URL can't be read");
     assert_eq!(problems().await, 3);
 
+    let timing = db::Json(Timing::every_minutes(5));
+    db::query!(
+        "UPDATE fobwatch_tasks SET command = 'demo:clear', arguments = NULL, slack_webhook = NULL,
+             timing = {timing}, timezone = 'Mars/Olympus' WHERE id = {id}"
+    )
+    .update()
+    .await?;
+    app.get(&address).await.assert_see("Mars/Olympus");
+    assert_eq!(problems().await, 1);
+
     Ok(())
 }
 
@@ -144,6 +155,35 @@ async fn lists_the_runs_of_a_task(app: Application) -> laravel::Result<()> {
     app.get(format!("{address}?page=2"))
         .await
         .assert_view_has("runs.data.0.time", "9 Jul 2026, 09:30");
+    // Runs get deleted while somebody looks at them.
+    app.get(format!("{address}?page=9"))
+        .await
+        .assert_see("Page 2 of 2")
+        .assert_dont_see("It hasn't run yet.");
+    app.get("/fobwatch/runs?page=9")
+        .await
+        .assert_see("Page 2 of 2")
+        .assert_dont_see("No run matches.");
+
+    Ok(())
+}
+
+async fn shows_when_a_task_runs_after_a_pause(app: Application) -> laravel::Result<()> {
+    let task = task("Weekly report").await?;
+    let address = format!("/fobwatch/tasks/{}", task.id);
+    let next = async || {
+        let page = app.get(&address).await;
+        page.assert_ok().view_data("next").unwrap().clone()
+    };
+    let all = next().await;
+    let times = all.as_array().unwrap();
+    assert_eq!(times.len(), 3);
+
+    // The pause ends when the second run is due.
+    let plan = task.timing()?.plan(&task.timezone).unwrap();
+    let second = plan.upcoming(laravel::now().timestamp()).nth(1).unwrap();
+    tasks::pause(Some(second.at), "test").await?;
+    assert_eq!(next().await.as_array().unwrap()[..2], times[1..]);
 
     Ok(())
 }
@@ -369,10 +409,19 @@ async fn shows_the_history(app: Application) -> laravel::Result<()> {
     assert_eq!(listed(&format!("?task={}&result=failure", one.id)).await, ["One lost"]);
     assert_eq!(listed("?date=2026-07-10").await, ["One skipped"]);
     assert_eq!(listed("?date=2026-07-08").await, [""; 0]);
+    // One that started after midnight counts for the day that the list shows.
+    let (created, started) = (start() - 32.hours() - 45.minutes(), start() - 32.hours());
+    db::query!(
+        "UPDATE fobwatch_runs SET created_at = {created}, due_at = NULL, started_at = {started} WHERE task_id IS NULL"
+    )
+    .update()
+    .await?;
+    assert_eq!(listed("?date=2026-07-07").await, [""; 0]);
+    assert_eq!(listed("?date=2026-07-08").await, ["demo:report running"]);
     // What nobody can choose filters nothing.
     assert_eq!(listed("?result=odd&task=odd&date=odd").await.len(), 5);
 
-    app.get("/fobwatch/runs?date=2026-07-08")
+    app.get("/fobwatch/runs?date=2026-07-01")
         .await
         .assert_see("No run matches.");
     app.get("/fobwatch/runs?result=active")

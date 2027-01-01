@@ -6,7 +6,9 @@ A task can send its results by email, text message and Slack. Enter the addresse
 - **When a run fails**
 - **When a run fails, and when it works again**, which also sends one message for the first run that succeeds after a failure
 
-A run also counts as failed if it took too long, couldn't start or was lost, but not if somebody stopped it. Skipped runs and one-off runs send nothing.
+A run also counts as failed if it took too long, couldn't start or was lost, but not if somebody stopped it. Skipped runs and one-off runs send nothing. After a lost run, the next success counts as a recovery, even if that run was stopped in the end.
+
+If a task runs on every server, its messages name the server, as in "Clear old files on web-2 failed". Each server's failures and recoveries are counted separately.
 
 ## Set up the application
 
@@ -16,7 +18,7 @@ Messages use the mail, text message and queue settings of your application:
 - A new application only writes emails and text messages to its log. Set `MAIL_MAILER` and `SMS_SENDER` to send them. While they are set to `log`, the form of a task shows a note about it.
 - Set `APP_URL` to the address of your application, because the links in the messages start with it.
 
-If a message can't be sent, the error is in the log and the result of the run doesn't change.
+Each address gets a message of its own on the queue, so a wrong phone number doesn't hold up the email. If a message can't be sent, the error is in the log and the result of the run doesn't change.
 
 ## Email
 

@@ -43,7 +43,7 @@
             {% if output %}<button type="button" data-copy data-copied="{{ __("Copied") }}" hidden>{{ __("Copy") }}</button>{% endif %}
         </header>
         {% if output %}
-        {% if output.truncated %}<p class="help">{{ __("The command printed more than is kept. This is the end of its output.") }}</p>{% endif %}
+        {% if output.truncated %}<p class="help" data-note>{{ __("The command printed more than is kept. This is the end of its output.") }}</p>{% endif %}
         <pre class="output" tabindex="0" aria-labelledby="output" data-output>
 {{ output.output }}</pre>
         {% elif run.status == "waiting" %}

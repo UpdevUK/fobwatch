@@ -138,7 +138,7 @@ Use the models only to read. If you write to them directly, nothing is validated
 | `TaskCreated`, `TaskUpdated`, `TaskDeleted` | After a task has been created, changed or deleted |
 | `TaskEnabled`, `TaskDisabled` | After a task has been switched on or off |
 | `TasksPaused`, `TasksResumed` | After somebody has paused or resumed all tasks. A pause that ends on its own sends nothing |
-| `RunStarted` | When the scheduler starts a run. If the command then can't start, `RunFinished` follows |
+| `RunStarted` | Before the command of a run starts. If the command isn't allowed any more or its arguments are invalid, only `RunFinished` is sent |
 | `RunFinished` | When a run has ended, been skipped, or been stopped while it was waiting. If a task is deleted while it runs, this isn't sent |
 
 Put listeners in `src/listeners`, where Laravel discovers them. The ones for runs are called in the process of the scheduler, so what they log goes to [the scheduler's log](deployment.md#logs).

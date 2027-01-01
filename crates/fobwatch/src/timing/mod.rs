@@ -158,19 +158,23 @@ impl Timing {
         self.on(Weekday::MONDAY_TO_FRIDAY)
     }
 
-    /// Only on these days of the month. A month without such a day is left out.
+    /// Only on these days of the month. A month without such a day is left out. It replaces days of the week, and does
+    /// nothing for a cron expression.
     #[must_use]
     pub fn on_month_days(self, days: impl IntoIterator<Item = u8>) -> Self {
         self.with_days(|current| current.month().days = days.into_iter().collect())
     }
 
-    /// Also on the last day of the month.
+    /// On the last day of the month, together with the days of [`on_month_days`](Self::on_month_days) if there are any.
+    /// It replaces days of the week, and does nothing for a cron expression.
     #[must_use]
     pub fn on_last_day(self) -> Self {
         self.with_days(|current| current.month().last_day = true)
     }
 
-    /// Also on the last day of the month that is a Monday to Friday.
+    /// On the last day of the month that is a Monday to Friday, together with the days of
+    /// [`on_month_days`](Self::on_month_days) if there are any. It replaces days of the week, and does nothing for a cron
+    /// expression.
     #[must_use]
     pub fn on_last_weekday(self) -> Self {
         self.with_days(|current| current.month().last_weekday = true)
@@ -206,6 +210,37 @@ impl Timing {
     /// Fails if a part is out of range or missing, or if the cron expression or the time zone can't be read.
     pub fn plan(&self, zone: &str) -> Result<Plan, TimingError> {
         Plan::new(self, find_zone(zone)?)
+    }
+
+    /// Brings equal timings into the same form. The same times in another order aren't another timing, and seven days of
+    /// the week are every day.
+    pub(crate) fn tidy(&mut self) {
+        fn sort<T: Ord>(list: &mut Vec<T>) {
+            list.sort_unstable();
+            list.dedup();
+        }
+
+        match &mut self.rule {
+            Rule::Parts { every, days, months } => {
+                match every {
+                    Every::HourAt(minutes) => sort(minutes),
+                    Every::DayAt(times) => sort(times),
+                    Every::Minutes(_) => {}
+                }
+                match days {
+                    Days::Week(week) => {
+                        sort(week);
+                        if week.len() == 7 {
+                            *days = Days::All;
+                        }
+                    }
+                    Days::Month(month) => sort(&mut month.days),
+                    Days::All => {}
+                }
+                sort(months);
+            }
+            Rule::Cron { expression } => *expression = expression.split_whitespace().collect::<Vec<_>>().join(" "),
+        }
     }
 
     fn parts(every: Every) -> Self {

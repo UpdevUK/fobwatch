@@ -4,7 +4,7 @@ use laravel::db;
 
 use super::child::Ending;
 use crate::models::Run;
-use crate::models::RunStatus::{Lost, Running, Skipped, Waiting};
+use crate::models::RunStatus::{CouldNotStart, Lost, Running, Skipped, Waiting};
 
 /// The process that runs commands.
 #[derive(Debug, Clone)]
@@ -26,14 +26,6 @@ pub(crate) enum Claimed {
     Gone,
     /// An earlier run of the task is still active, and the task doesn't allow two.
     Overlaps,
-}
-
-/// A run with its result.
-#[derive(Debug)]
-pub(super) struct Finished {
-    pub(super) run: Run,
-    /// Whether others took it for lost before.
-    pub(super) corrected: bool,
 }
 
 /// Tries to turn a waiting run into one that this process runs.
@@ -97,7 +89,7 @@ pub(super) async fn save_output(run_id: i64, output: &str, truncated: bool) -> l
 /// Saves the result, and returns the run with it. None if the run is gone or belongs to somebody else.
 ///
 /// A run that others took for lost gets its result as well: this process knows better. The arguments are dropped, because
-/// nobody needs them any more and they may hold secrets.
+/// nobody needs them any more and they may hold secrets. A command that couldn't start has no start and no duration.
 pub(super) async fn finish(
     run: &Run,
     claim: &Claim,
@@ -105,41 +97,53 @@ pub(super) async fn finish(
     duration: Duration,
     output: &str,
     truncated: bool,
-) -> laravel::Result<Option<Finished>> {
-    if !output.is_empty() {
-        save_output(run.id, output, truncated).await?;
-    }
+) -> laravel::Result<Option<Run>> {
+    let save = async || {
+        if output.is_empty() {
+            return Ok(());
+        }
+        save_output(run.id, output, truncated).await
+    };
+    // The result has to get through even if the output doesn't, for example because the disk is almost full. Until then,
+    // the task may not be able to run again.
+    let saved = save().await;
 
     let (id, claim) = (run.id, &claim.0);
     let (running, lost) = (Running, Lost);
     let now = laravel::now().timestamp();
-    let duration = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
     let Ending {
         status,
         reason,
         exit_code,
     } = ending;
-    let mut corrected = false;
+    let never_started = *status == CouldNotStart;
+    let duration = i64::try_from(duration.as_millis()).ok().filter(|_| !never_started);
     for from in [running, lost] {
         let changed = db::query!(
             "UPDATE fobwatch_runs
              SET status = {status}, reason = {reason}, exit_code = {exit_code}, duration_ms = {duration},
+                 started_at = CASE WHEN {never_started} THEN NULL ELSE started_at END,
+                 lost_at = CASE WHEN lost_at > {now} THEN {now} ELSE lost_at END,
                  finished_at = {now}, updated_at = {now}, active_key = NULL, arguments = NULL
              WHERE id = {id} AND claim = {claim} AND status = {from}"
         )
         .update()
         .await?;
         if changed > 0 {
-            corrected = from == lost;
             break;
         }
+    }
+    // The database took the result, so it may take the output now.
+    if saved.is_err()
+        && let Err(error) = save().await
+    {
+        laravel::report(error);
     }
 
     // Also after a repeated write, which changes nothing.
     Ok(Run::find(id)
         .await?
-        .filter(|run| run.claim.as_ref() == Some(claim) && !run.status.is_active())
-        .map(|run| Finished { run, corrected }))
+        .filter(|run| run.claim.as_ref() == Some(claim) && !run.status.is_active()))
 }
 
 /// Shows that this process still looks after a run. Also after one that others took for lost, so that nobody is told so
@@ -188,7 +192,7 @@ pub(crate) async fn lose(run_id: i64, beats: i64) -> laravel::Result<Option<Run>
     let reason = "The server that ran it stopped answering. The command may still be running there.";
     let changed = db::query!(
         "UPDATE fobwatch_runs
-         SET status = {lost}, reason = {reason}, finished_at = {now}, updated_at = {now}, active_key = NULL,
+         SET status = {lost}, reason = {reason}, finished_at = {now}, lost_at = {now}, updated_at = {now}, active_key = NULL,
              arguments = NULL
          WHERE id = {run_id} AND status = {running} AND beats = {beats}"
     )
@@ -196,7 +200,12 @@ pub(crate) async fn lose(run_id: i64, beats: i64) -> laravel::Result<Option<Run>
     .await?;
 
     if changed == 0 {
-        Ok(None)
+        // The framework repeats a write whose answer got lost. Then the first one has done it.
+        Run::query()
+            .filter(Run::id.eq(run_id))
+            .filter(Run::lost_at.eq(now))
+            .first()
+            .await
     } else {
         Run::find(run_id).await
     }

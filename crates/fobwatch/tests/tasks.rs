@@ -260,10 +260,9 @@ async fn switches_a_task_on_and_off(_: Application) -> laravel::Result<()> {
     db::query!("UPDATE fobwatch_tasks SET arguments = 'broken' WHERE id = {id}")
         .update()
         .await?;
-    assert!(matches!(
-        tasks::enable(id, "Ada").await,
-        Err(ValidationError::Failed(_))
-    ));
+    let found = messages(tasks::enable(id, "Ada").await);
+    assert_eq!(found[0].0, "enabled");
+    assert!(found[0].1.contains("can't be read"), "{found:?}");
     assert!(!Task::find_or_fail(id).await?.enabled);
 
     Ok(())

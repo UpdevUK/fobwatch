@@ -43,7 +43,29 @@ pub(crate) enum FieldKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Choice {
     pub(crate) value: String,
+    /// What a page sends for it.
+    sent: String,
     pub(crate) label: String,
+}
+
+impl Choice {
+    /// The framework cuts white space off everything that a page sends, so a value that would lose some goes in quotes.
+    pub(crate) fn new(value: String, label: String) -> Self {
+        let sent = if value.is_empty() || value.trim() != value || value.starts_with('"') {
+            serde_json::Value::from(value.as_str()).to_string()
+        } else {
+            value.clone()
+        };
+        // Nobody could see or hear a blank one.
+        let label = if label.trim().is_empty() { sent.clone() } else { label };
+
+        Self { value, sent, label }
+    }
+
+    /// The value of the choice for which a page sent this.
+    pub(crate) fn value_of(sent: String) -> String {
+        serde_json::from_str(&sent).unwrap_or(sent)
+    }
 }
 
 /// The option of every command for more output.
@@ -176,11 +198,10 @@ fn choices(argument: &clap::Arg) -> Vec<Choice> {
         .get_possible_values()
         .iter()
         .filter(|value| !value.is_hide_set())
-        .map(|value| Choice {
-            value: value.get_name().to_owned(),
-            label: value
-                .get_help()
-                .map_or_else(|| value.get_name().to_owned(), ToString::to_string),
+        .map(|value| {
+            let name = value.get_name().to_owned();
+            let label = value.get_help().map_or_else(|| name.clone(), ToString::to_string);
+            Choice::new(name, label)
         })
         .collect()
 }
