@@ -1,0 +1,23 @@
+{#- Says how a run of a task ended. Copy it to `resources/views/vendor/fobwatch/mail/run.html` to change it. -#}
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+<h1>{{ headline }}</h1>
+{% if reason %}<p>{{ reason }}</p>{% endif %}
+{% call mail.table() %}
+<table>
+<tr><th>{{ __("Command") }}</th><td>{{ run.command_line }}</td></tr>
+{% if started %}<tr><th>{{ __("Started") }}</th><td>{{ started }}</td></tr>{% endif %}
+{% if took %}<tr><th>{{ __("Took") }}</th><td>{{ took }}</td></tr>{% endif %}
+{% if run.server %}<tr><th>{{ __("Server") }}</th><td>{{ run.server }}</td></tr>{% endif %}
+{% if run.requested_by_name %}<tr><th>{{ __("Started by") }}</th><td>{{ run.requested_by_name }}</td></tr>{% endif %}
+</table>
+{% endcall %}
+{% if output %}
+<p><strong>{{ __("Output") }}</strong>{% if truncated %} {{ __("(only the end)") }}{% endif %}</p>
+<pre style="margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5;">{{ output }}</pre>
+{% elif run.started_at and run.status != "lost" %}
+<p>{{ __("It printed nothing.") }}</p>
+{% endif %}
+{% endblock %}

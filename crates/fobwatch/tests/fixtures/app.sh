@@ -14,6 +14,8 @@ case $command in
         echo "Report: $*" ;;
     demo:clear)
         echo "Cleared." ;;
+    demo:long)
+        seq -f 'line %g' 1 9000 ;;
     demo:both)
         for number in 1 2 3 4 5 6 7 8 9; do
             echo "out $number"

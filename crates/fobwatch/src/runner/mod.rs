@@ -18,7 +18,7 @@ use self::tail::Tail;
 use crate::commands::{Arguments, Catalogue};
 use crate::events::{RunFinished, RunStarted, tell};
 use crate::models::{Run, RunStatus};
-use crate::{FobwatchConfig, cleaning, sealed};
+use crate::{FobwatchConfig, cleaning, notifications, sealed};
 
 /// How often the output of a running command is saved. More often at first, because somebody may be waiting for it.
 const SAVE_EVERY: Duration = Duration::from_secs(5);
@@ -129,9 +129,9 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
     };
 
     let (output, truncated) = tail.lock().unwrap_or_else(PoisonError::into_inner).text();
-    let run = loop {
+    let finished = loop {
         match record::finish(&run, &claim, &ending, duration, &output, truncated).await {
-            Ok(run) => break run,
+            Ok(finished) => break finished,
             Err(error) => {
                 laravel::report(error);
                 if began.elapsed() > duration + keep_trying {
@@ -142,14 +142,19 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
         }
     };
     // Without a row, the task was deleted while the command ran.
-    if let Some(run) = run {
-        finished(&run).await;
+    if let Some(finished) = finished {
+        follow_up(&finished.run, finished.corrected).await;
     }
 }
 
 /// Does what follows when a run is over, whatever its result. A failure here doesn't change the result.
 pub(crate) async fn finished(run: &Run) {
+    follow_up(run, false).await;
+}
+
+async fn follow_up(run: &Run, corrected: bool) {
     tell(RunFinished::new(run).dispatch().await);
+    notifications::send(run, corrected).await;
     if let Err(error) = cleaning::after(run).await {
         laravel::report(error);
     }
