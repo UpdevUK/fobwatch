@@ -40,7 +40,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo doc --workspace --no-deps --all-features --locked
       # Builds what crates.io would get. The framework doesn't build without a database.
-      - run: cargo package --workspace --features fobwatch/database-sqlite --locked
+      - run: cargo package --package fobwatch --features database-sqlite --locked
 
   test:
     name: Tests

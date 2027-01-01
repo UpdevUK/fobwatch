@@ -10,6 +10,10 @@ shift 2
 case $command in
     demo:say)
         for word in "$@"; do printf '%s\n' "$word"; done ;;
+    demo:report)
+        echo "Report: $*" ;;
+    demo:clear)
+        echo "Cleared." ;;
     demo:both)
         for number in 1 2 3 4 5 6 7 8 9; do
             echo "out $number"

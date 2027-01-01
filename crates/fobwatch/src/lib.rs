@@ -4,13 +4,13 @@
 //! which [`models`] reads. [`Timing`] works out when a task runs, and [`tasks`] creates and changes tasks.
 
 mod changed_by;
-#[cfg_attr(not(test), expect(dead_code, reason = "the pages and the runner will use the rest"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "the pages will use the rest"))]
 mod commands;
 pub mod events;
 pub mod models;
 mod provider;
-#[cfg_attr(not(test), expect(dead_code, reason = "the scheduler will use it"))]
 mod runner;
+mod scheduler;
 mod sealed;
 mod settings;
 pub mod tasks;

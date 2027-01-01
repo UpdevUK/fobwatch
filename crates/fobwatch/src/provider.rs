@@ -7,6 +7,7 @@ use laravel::foundation::ServiceProvider;
 use crate::FobwatchConfig;
 use crate::commands::CommandRules;
 use crate::runner::RunnerOptions;
+use crate::scheduler;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -93,9 +94,12 @@ impl ServiceProvider for Fobwatch {
 
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
+        app.schedule().call(scheduler::tick).name("fobwatch").every_minute();
     }
 
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
+        scheduler::minute_of_this_process();
+
         app.config().section::<FobwatchConfig>().check()
     }
 }

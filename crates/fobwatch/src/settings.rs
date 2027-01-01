@@ -55,7 +55,7 @@ pub struct FobwatchConfig {
 }
 
 /// The longest name of a server that the tables hold.
-const SERVER_LENGTH: usize = 100;
+pub(crate) const SERVER_LENGTH: usize = 100;
 
 /// MariaDB refuses more than 16 megabytes at once, unless it is told to accept it.
 const MOST_OUTPUT_KB: u32 = 8 * 1024;

@@ -136,7 +136,10 @@ impl RunStarted {
     }
 }
 
-/// A run is over, with whatever result. Its output is in [`RunOutput`](crate::models::RunOutput).
+/// A run is over, with whatever result. That includes runs that were skipped.
+///
+/// A run that counts as [`Lost`](RunStatus::Lost) can get its real result later, if its server was only out of reach. It
+/// is announced again then. Its output is in [`RunOutput`](crate::models::RunOutput).
 #[derive(Debug, Clone, Event, Queueable)]
 pub struct RunFinished {
     /// The run's number.

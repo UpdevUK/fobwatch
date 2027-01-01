@@ -20,11 +20,15 @@ use crate::events::{RunFinished, RunStarted};
 use crate::models::{Run, RunStatus};
 use crate::{FobwatchConfig, sealed};
 
-/// How often the output of a running command is saved.
+/// How often the output of a running command is saved. More often at first, because somebody may be waiting for it.
 const SAVE_EVERY: Duration = Duration::from_secs(5);
+const FIRST_SAVE: Duration = Duration::from_secs(1);
 
 /// How long to wait before saving a result again.
 const TRY_AGAIN_AFTER: Duration = Duration::from_secs(2);
+
+/// The same in a test, where nobody wants to wait for a database that is gone.
+const IN_TESTS: [Duration; 2] = [Duration::from_secs(1), Duration::from_millis(50)];
 
 /// How long a result is worth another try when the database can't be reached.
 const KEEP_TRYING: Duration = Duration::from_secs(600);
@@ -66,10 +70,31 @@ impl Order {
     }
 }
 
+/// Gives orders to a running command.
+pub(crate) struct Orders(watch::Sender<Order>);
+
+impl Orders {
+    pub(crate) fn new() -> (Self, watch::Receiver<Order>) {
+        let (sender, receiver) = watch::channel(Order::Run);
+
+        (Self(sender), receiver)
+    }
+
+    /// Gives an order. The first one that stops the command stays, because it is the reason.
+    pub(crate) fn give(&self, order: Order) {
+        self.0.send_if_modified(|current| {
+            let changes = !current.stops() && *current != order;
+            if changes {
+                *current = order;
+            }
+            changes
+        });
+    }
+}
+
 /// Runs the command of a run that this process has claimed.
 ///
-/// Never fails: whatever goes wrong is the result of the run. `patient` is false in tests, where nobody wants to wait for
-/// a database that is gone.
+/// Never fails: whatever goes wrong is the result of the run. `patient` is false in tests.
 pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, patient: bool) {
     tell(RunStarted::new(&run).dispatch().await);
 
@@ -97,6 +122,11 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
         }
     };
     let duration = began.elapsed();
+    let [keep_trying, try_again_after] = if patient {
+        [KEEP_TRYING, TRY_AGAIN_AFTER]
+    } else {
+        IN_TESTS
+    };
 
     let (output, truncated) = tail.lock().unwrap_or_else(PoisonError::into_inner).text();
     let finished = loop {
@@ -104,17 +134,22 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
             Ok(finished) => break finished,
             Err(error) => {
                 laravel::report(error);
-                if !patient || began.elapsed() > duration + KEEP_TRYING {
+                if began.elapsed() > duration + keep_trying {
                     return;
                 }
-                tokio::time::sleep(TRY_AGAIN_AFTER).await;
+                tokio::time::sleep(try_again_after).await;
             }
         }
     };
     // Without a row, the task was deleted while the command ran.
     if let Some(run) = finished {
-        tell(RunFinished::new(&run).dispatch().await);
+        tell_finished(&run).await;
     }
+}
+
+/// Tells the application that a run is over.
+pub(crate) async fn tell_finished(run: &Run) {
+    tell(RunFinished::new(run).dispatch().await);
 }
 
 /// Turns the stored command into words, with the rules and the arguments as they are now.
@@ -166,11 +201,13 @@ fn binary() -> std::io::Result<PathBuf> {
 /// Saves new output from time to time, so that people can follow it.
 async fn save_output_until(over: &Notify, run_id: i64, tail: &Mutex<Tail>) {
     let mut saved = 0;
+    let mut pause = FIRST_SAVE;
     loop {
         tokio::select! {
             () = over.notified() => return,
-            () = tokio::time::sleep(SAVE_EVERY) => {}
+            () = tokio::time::sleep(pause) => {}
         }
+        pause = SAVE_EVERY.min(pause * 2);
 
         let (seen, (output, truncated)) = {
             let tail = tail.lock().unwrap_or_else(PoisonError::into_inner);

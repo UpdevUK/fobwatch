@@ -4,7 +4,7 @@ use laravel::db;
 
 use super::child::Ending;
 use crate::models::Run;
-use crate::models::RunStatus::{Lost, Running, Waiting};
+use crate::models::RunStatus::{Lost, Running, Skipped, Waiting};
 
 /// The process that runs commands.
 #[derive(Debug, Clone)]
@@ -124,4 +124,64 @@ pub(super) async fn finish(
     Ok(Run::find(id)
         .await?
         .filter(|run| run.claim.as_ref() == Some(claim) && !run.status.is_active()))
+}
+
+/// Shows that this process still looks after a run. Also after one that others took for lost, so that nobody is told so
+/// again.
+///
+/// One at a time and by its number: MySQL locks every row that it has to look at, and the results of other processes
+/// would run into those locks.
+pub(crate) async fn beat(run_id: i64, worker: &Worker) -> laravel::Result<()> {
+    let owner = &worker.owner;
+    let (running, lost) = (Running, Lost);
+    db::query!(
+        "UPDATE fobwatch_runs SET beats = beats + 1
+         WHERE id = {run_id} AND owner = {owner} AND status IN ({running}, {lost})"
+    )
+    .update()
+    .await?;
+
+    Ok(())
+}
+
+/// Ends a run that nobody has started. None if somebody has, or if it is gone.
+pub(crate) async fn skip(run_id: i64, reason: &str) -> laravel::Result<Option<Run>> {
+    let now = laravel::now().timestamp();
+    let (skipped, waiting) = (Skipped, Waiting);
+    let changed = db::query!(
+        "UPDATE fobwatch_runs
+         SET status = {skipped}, reason = {reason}, finished_at = {now}, updated_at = {now}, arguments = NULL
+         WHERE id = {run_id} AND status = {waiting}"
+    )
+    .update()
+    .await?;
+
+    if changed == 0 {
+        Ok(None)
+    } else {
+        Run::find(run_id).await
+    }
+}
+
+/// Gives up on a run whose process has been silent since `beats`. None if there was a sign of life after all.
+///
+/// The task may run again from now on, although the command may still be running somewhere.
+pub(crate) async fn lose(run_id: i64, beats: i64) -> laravel::Result<Option<Run>> {
+    let now = laravel::now().timestamp();
+    let (lost, running) = (Lost, Running);
+    let reason = "The server that ran it stopped answering. The command may still be running there.";
+    let changed = db::query!(
+        "UPDATE fobwatch_runs
+         SET status = {lost}, reason = {reason}, finished_at = {now}, updated_at = {now}, active_key = NULL,
+             arguments = NULL
+         WHERE id = {run_id} AND status = {running} AND beats = {beats}"
+    )
+    .update()
+    .await?;
+
+    if changed == 0 {
+        Ok(None)
+    } else {
+        Run::find(run_id).await
+    }
 }

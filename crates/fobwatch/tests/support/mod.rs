@@ -58,6 +58,9 @@ macro_rules! on_each_database {
 }
 pub(crate) use on_each_database;
 
+/// A script that plays the program of the application. The commands of a run start it.
+pub const PROGRAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/app.sh");
+
 pub async fn run(
     connection: ConnectionConfig,
     test: impl AsyncFnOnce(Application) -> laravel::Result<()>,
@@ -72,7 +75,7 @@ pub fn configure(connection: ConnectionConfig) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_providers(|providers| {
-            providers.add(Fobwatch::new().allow_commands(["demo:*"]));
+            providers.add(Fobwatch::new().allow_commands(["demo:*"]).binary(PROGRAM));
         })
         .with_commands(|commands, _| commands::add(commands))
         .with_config(move |config, _| {
