@@ -14,7 +14,7 @@
         {{ csrf_field() }}
         {{ hidden_method("DELETE") }}
         <button class="danger">{{ __("Delete it") }}</button>
-        <a class="button" href="{{ route("fobwatch::pages::edit::edit", task.id) }}">{{ __("Cancel") }}</a>
+        <a class="button" href="{{ route("fobwatch::pages::task::show", task.id) }}">{{ __("Cancel") }}</a>
     </form>
 </div>
 {% endblock %}

@@ -1,0 +1,35 @@
+{# A list of runs. The page of a task leaves out what they are runs of. #}
+{% macro table(list, titles=True) %}
+{% from "fobwatch::parts" import badge, pages %}
+<table class="list">
+    <caption data-found>{{ trans_choice(list.total, ":count run", ":count runs") }}</caption>
+    <thead>
+        <tr>
+            {% if titles %}<th scope="col">{{ __("What ran") }}</th>{% endif %}
+            <th scope="col">{{ __("When") }}</th>
+            <th scope="col">{{ __("Result") }}</th>
+            <th scope="col">{{ __("Took") }}</th>
+            <th scope="col">{{ __("Server") }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for run in list.data %}
+        <tr>
+            {% if titles %}
+            <th scope="row">
+                <a class="title" href="{{ route("fobwatch::pages::runs::show", run.id) }}">{{ run.title }}</a>
+                <code>{{ run.command_line }}</code>
+            </th>
+            <td data-label="{{ __("When") }}">{{ run.time }}{% if run.by %} <span class="help">{{ run.by }}</span>{% endif %}</td>
+            {% else %}
+            <th scope="row"><a href="{{ route("fobwatch::pages::runs::show", run.id) }}">{{ run.time }}</a>{% if run.by %} <span class="help">{{ run.by }}</span>{% endif %}</th>
+            {% endif %}
+            <td data-label="{{ __("Result") }}">{{ badge(run.status, run.label) }}{% if run.reason %}<span class="help">{{ run.reason }}</span>{% endif %}</td>
+            <td data-label="{{ __("Took") }}">{{ run.took or "–" }}</td>
+            <td data-label="{{ __("Server") }}">{{ run.server or "–" }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{{ pages(list) }}
+{% endmacro %}

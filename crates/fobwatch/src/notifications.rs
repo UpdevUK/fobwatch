@@ -21,14 +21,14 @@ use std::time::Duration;
 use laravel::lang;
 use laravel::mail::{Address, Message};
 use laravel::notification::{ReceivesMail, ReceivesSlack, ReceivesSms};
-use laravel::slack::{self, Route, Section};
+use laravel::slack::{self, Button, Route, Section};
 use laravel::sms::PhoneNumber;
 use laravel::view::{data, view};
 use laravel::{db, notification};
 
 use crate::models::RunStatus::{Running, Skipped, Stopped, Waiting};
 use crate::models::{NotifyOn, Run, RunKind, RunOutput, Task};
-use crate::{moment, words};
+use crate::{moment, pages, words};
 
 /// How much output an email shows. Mail services hide the rest of an email that is larger than 100 kilobytes.
 const OUTPUT_IN_MAIL: usize = 50_000;
@@ -71,6 +71,8 @@ pub struct RunReport {
     /// The run.
     pub run: Run,
     headline: String,
+    /// The address of the page about the run.
+    link: String,
     started: Option<String>,
     output: String,
     truncated: bool,
@@ -82,7 +84,7 @@ impl RunReport {
         let took = self.run.duration_ms.map(words::duration);
         let data = data! {
             run => self.run, headline => self.headline, reason => words::reason(&self.run), started => self.started,
-            took, output => self.output, truncated => self.truncated,
+            link => self.link, took, output => self.output, truncated => self.truncated,
         };
 
         Message::new()
@@ -118,6 +120,7 @@ impl RunReport {
 
         slack::Message::new(&self.headline)
             .section(section)
+            .actions([Button::link(lang::get!("Open the run"), &self.link)])
             .context([laravel::config().app.name.clone()])
     }
 }
@@ -199,6 +202,7 @@ async fn prepare(run: &Run, corrected: bool) -> laravel::Result<Option<(Recipien
             task_id,
             run: run.clone(),
             headline,
+            link: laravel::prelude::route!(pages::runs::show, run.id)?,
             started: run.started_at.map(|started| moment::show(started, &task.timezone)),
             output,
             truncated,

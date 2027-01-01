@@ -1,0 +1,50 @@
+{% extends "fobwatch::layout" %}
+{% from "fobwatch::runs.list" import table %}
+{% block title %}{{ __("History") }}{% endblock %}
+{% block content %}
+<div class="head">
+    <h1>{{ __("History") }}</h1>
+    <a class="button" href="{{ route("fobwatch::pages::once::create") }}">{{ __("Run something else now") }}</a>
+</div>
+<form class="filter" method="get" action="{{ route("fobwatch::pages::runs::index") }}" role="search" data-search="results">
+    <label>
+        <span>{{ __("Result") }}</span>
+        <select name="result">
+            {% for value, label in results %}
+            <option value="{{ value }}"{% if result == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        <span>{{ __("Task") }}</span>
+        <select name="task">
+            <option value="">{{ __("All tasks") }}</option>
+            <option value="none"{% if task == "none" %} selected{% endif %}>{{ __("Run once, without a task") }}</option>
+            {% for id, name in tasks %}
+            <option value="{{ id }}"{% if task == id|string %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        <span>{{ __("Day") }}</span>
+        <input type="date" name="date" value="{{ date }}">
+    </label>
+    <button>{{ __("Search") }}</button>
+</form>
+<p class="unseen" role="status" data-announce></p>
+<div id="results">
+{% block results %}
+{% from "fobwatch::runs.list" import table %}
+{% if list.data %}
+{{ table(list) }}
+{% elif any %}
+<p class="empty" data-found>{{ __("No run matches.") }}</p>
+{% else %}
+<div class="empty" data-found>
+    <h2>{{ __("Nothing has run yet") }}</h2>
+    <p>{{ __("Every run of a task shows up here, with what it printed.") }}</p>
+</div>
+{% endif %}
+{% endblock %}
+</div>
+{% endblock %}

@@ -22,6 +22,7 @@
         <nav aria-label="{{ __("Pages") }}">
             {% for section, handler, label in [
                 ("tasks", "fobwatch::pages::tasks::index", __("Tasks")),
+                ("history", "fobwatch::pages::runs::index", __("History")),
             ] %}
             <a href="{{ route(handler) }}"{% if layout.section == section %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}

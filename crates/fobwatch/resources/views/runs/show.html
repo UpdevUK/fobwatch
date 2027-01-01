@@ -1,0 +1,56 @@
+{% extends "fobwatch::layout" %}
+{% block title %}{{ headline }}{% endblock %}
+{% block head %}{% if active %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
+{% block content %}
+<div class="head">
+    <h1>{{ title }}</h1>
+    {% if task %}<a class="button" href="{{ route("fobwatch::pages::task::show", task.id) }}">{{ __("Open the task") }}</a>{% endif %}
+</div>
+<p class="unseen" role="status" data-announce></p>
+<div data-live>
+{% block live %}
+{% from "fobwatch::parts" import badge %}
+<div data-part{% if active %} data-active{% endif %} data-says="{{ headline }}">
+    <p class="result">{{ badge(run.status, label) }} {{ reason or "" }}</p>
+    {% if active %}
+    {% if stopping %}
+    <p>{{ __("It is being stopped by :name.", name=run.stopped_by_name) if run.stopped_by_name else __("It is being stopped.") }}</p>
+    {% else %}
+    <form method="post" action="{{ route("fobwatch::pages::runs::stop", run.id) }}">
+        {{ csrf_field() }}
+        <button>{{ __("Stop it") }}</button>
+    </form>
+    {% endif %}
+    {% endif %}
+</div>
+<dl class="facts" data-part>
+    <div><dt>{{ __("Command") }}</dt><dd><code>{{ run.command_line }}</code></dd></div>
+    {% if due %}<div><dt>{{ __("Due") }}</dt><dd>{{ due }}</dd></div>{% endif %}
+    {% if run.kind != "scheduled" %}<div><dt>{{ __("Started by") }}</dt><dd>{{ run.requested_by_name or __("Somebody") }}</dd></div>{% endif %}
+    {% if started %}<div><dt>{{ __("Started") }}</dt><dd>{{ started }}</dd></div>{% endif %}
+    {% if finished %}<div><dt>{{ __("Ended") }}</dt><dd>{{ finished }}</dd></div>{% endif %}
+    {% if took %}<div><dt>{{ __("Took") }}</dt><dd>{{ took }}</dd></div>{% endif %}
+    {% if run.stopped_by_name and not active %}<div><dt>{{ __("Stopped by") }}</dt><dd>{{ run.stopped_by_name }}</dd></div>{% endif %}
+    {% if run.server %}<div><dt>{{ __("Server") }}</dt><dd>{{ run.server }}</dd></div>{% endif %}
+    {% if run.time_limit_minutes %}<div><dt>{{ __("Is stopped after") }}</dt><dd>{{ trans_choice(run.time_limit_minutes, ":count minute", ":count minutes") }}</dd></div>{% endif %}
+</dl>
+<section data-part aria-labelledby="output">
+    <h2 id="output">{{ __("Output") }}</h2>
+    {% if output %}
+    {% if output.truncated %}<p class="help">{{ __("It printed more than is kept. This is the end of it.") }}</p>{% endif %}
+    <pre class="output" tabindex="0" aria-labelledby="output" data-output>
+{{ output.output }}</pre>
+    {% elif run.status == "waiting" %}
+    <p>{{ __("It hasn't started yet.") }}</p>
+    {% elif active %}
+    <p>{{ __("It has printed nothing so far.") }}</p>
+    {% elif run.started_at %}
+    <p>{{ __("It printed nothing.") }}</p>
+    {% else %}
+    <p>{{ __("It never started.") }}</p>
+    {% endif %}
+</section>
+{% endblock %}
+</div>
+<p class="notice warn" role="status" data-broken hidden>{{ __("This page no longer updates itself. Load it again to see how far the run is.") }}</p>
+{% endblock %}

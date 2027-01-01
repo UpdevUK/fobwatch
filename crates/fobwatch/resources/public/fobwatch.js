@@ -98,6 +98,50 @@
         });
     }
 
+    // The page of a run follows it until it ends. Only what has changed is replaced, so that somebody can select the
+    // output or scroll through it meanwhile.
+    for (const page of document.querySelectorAll('[data-live]')) {
+        const update = (html) => {
+            const answer = document.createElement('div');
+            answer.innerHTML = html;
+            const parts = page.querySelectorAll('[data-part]');
+            answer.querySelectorAll('[data-part]').forEach((fresh, index) => {
+                const old = parts[index];
+                const [before, after] = [old, fresh].map((part) => part.querySelector('[data-output]'));
+                if (before && after) {
+                    const atEnd = before.scrollHeight - before.scrollTop - before.clientHeight < 40;
+                    if (after.textContent.startsWith(before.textContent)) {
+                        before.append(after.textContent.slice(before.textContent.length));
+                    } else {
+                        old.replaceWith(fresh);
+                    }
+                    const output = page.querySelector('[data-output]');
+                    if (atEnd) output.scrollTop = output.scrollHeight;
+                } else if (old.outerHTML !== fresh.outerHTML) {
+                    old.replaceWith(fresh);
+                }
+            });
+        };
+        const follow = async () => {
+            if (!page.querySelector('[data-active]')) return;
+            if (!document.hidden) {
+                try {
+                    update(await ask(location.href));
+                } catch {
+                    document.querySelector('[data-broken]').hidden = false;
+                    return;
+                }
+                if (!page.querySelector('[data-active]')) {
+                    const { says } = page.querySelector('[data-says]').dataset;
+                    document.querySelector('[data-announce]').textContent = says;
+                    document.title = `${says} · Fobwatch`;
+                }
+            }
+            setTimeout(follow, 2000);
+        };
+        setTimeout(follow, 1000);
+    }
+
     // Whoever fills in a time means the choice beside it.
     for (const field of document.querySelectorAll('[data-chooses]')) {
         field.addEventListener('input', () => {

@@ -1,0 +1,34 @@
+{% extends "fobwatch::layout" %}
+{% from "fobwatch::tasks.arguments" import arguments %}
+{% block title %}{{ __("Run something else now") }}{% endblock %}
+{% block content %}
+<h1>{{ __("Run something else now") }}</h1>
+{% if problems %}
+<div class="notice bad" role="alert"><p>{{ __("It isn't started yet. Please correct what is marked below.") }}</p></div>
+{% endif %}
+<form class="form" method="post" action="{{ route("fobwatch::pages::once::store") }}">
+    {{ csrf_field() }}
+    <input type="hidden" name="command" value="{{ command.name }}">
+    <section>
+        <div class="field">
+            <span class="label">{{ __("Command") }}</span>
+            <p class="command"><code>{{ command.name }}</code>
+                <a href="{{ route("fobwatch::pages::once::create") }}">{{ __("Choose another command") }}</a></p>
+            {% if command.about %}<p class="help">{{ command.about }}</p>{% endif %}
+            {% if command.problem or problems.command %}<p class="problem">{{ __(problems.command or command.problem) }}</p>{% endif %}
+        </div>
+        {% if problems.arguments %}<p class="problem">{{ __(problems.arguments) }}</p>{% endif %}
+        {{ arguments(fields, problems) }}
+        <div class="field">
+            <label for="time_limit_minutes">{{ __("Stop it after this many minutes") }}</label>
+            <input id="time_limit_minutes" name="time_limit_minutes" value="{{ time_limit_minutes or "" }}" inputmode="numeric" autocomplete="off"{% if problems.time_limit_minutes %} aria-invalid="true"{% endif %} aria-describedby="time_limit_minutes-help">
+            {% if problems.time_limit_minutes %}<p class="problem">{{ __(problems.time_limit_minutes) }}</p>{% endif %}
+            <p class="help" id="time_limit_minutes-help">{{ __("Leave it blank for no limit.") }}</p>
+        </div>
+    </section>
+    <p class="actions">
+        <button class="main">{{ __("Run it") }}</button>
+        <a class="button" href="{{ route("fobwatch::pages::runs::index") }}">{{ __("Cancel") }}</a>
+    </p>
+</form>
+{% endblock %}
