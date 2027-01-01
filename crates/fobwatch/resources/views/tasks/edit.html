@@ -1,4 +1,5 @@
 {% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import trail %}
 {% from "fobwatch::tasks.arguments" import arguments %}
 
 {% macro text(name, label, value, help="", type="text", mode="", optional=False) %}
@@ -27,11 +28,16 @@
 <input class="{{ width }}" name="timing[{{ name }}]" value="{{ value or "" }}" aria-label="{{ label }}" autocomplete="off"{% if problems["timing." ~ name] %} aria-invalid="true" aria-describedby="timing.{{ name }}-problem"{% endif %}>
 {% endmacro %}
 
-{% set title = __("Change “:task”", task=task.description) if task else __("New task") %}
+{% set title = __("Edit “:task”", task=task.description) if task else __("New task") %}
 {% block title %}{{ title }}{% endblock %}
 
 {% block content %}
-<h1>{{ title }}</h1>
+{% if task %}
+{{ trail([(__("Tasks"), route("fobwatch::pages::tasks::index")), (task.description, route("fobwatch::pages::task::show", task.id))]) }}
+{% else %}
+{{ trail([(__("Tasks"), route("fobwatch::pages::tasks::index"))]) }}
+{% endif %}
+<div class="head"><h1>{{ title }}</h1></div>
 {% if problems %}
 <div class="notice bad" role="alert"><p>{{ __("Nothing is saved yet. Please correct what is marked below.") }}</p></div>
 {% endif %}
@@ -44,7 +50,11 @@
     <input type="hidden" name="command" value="{{ command.name }}">
 
     <section aria-labelledby="what">
-        <h2 id="what">{{ __("What it does") }}</h2>
+        <header>
+            <h2 id="what">{{ __("What it does") }}</h2>
+            <p class="help">{{ __("The command, and what it is given each time.") }}</p>
+        </header>
+        <div>
         <div class="field">
             <span class="label">{{ __("Command") }}</span>
             <p class="command"><code>{{ command.name }}</code>
@@ -55,10 +65,15 @@
         {{ text("description", __("Description"), form.description, __("What people call this task, for example “Send the weekly sales report”.")) }}
         {{ said("arguments") }}
         {{ arguments(fields, problems) }}
+        </div>
     </section>
 
     <section aria-labelledby="when" data-timing>
-        <h2 id="when">{{ __("When it runs") }}</h2>
+        <header>
+            <h2 id="when">{{ __("When it runs") }}</h2>
+            <div class="preview" data-shows aria-live="polite"></div>
+        </header>
+        <div>
         {{ said("timing") }}
         <p class="presets" data-presets hidden>
             <span id="presets">{{ __("Fill in:") }}</span>
@@ -111,12 +126,14 @@
         <div class="not-cron">
             <fieldset class="options">
                 <legend>{{ __("On which days") }}</legend>
-                <label class="choice"><input type="radio" name="timing[days]" value="all"{% if form.timing.days not in ["week", "month"] %} checked{% endif %}> {{ __("Every day") }}</label>
+                <div class="option">
+                    <label class="choice"><input type="radio" name="timing[days]" value="all"{% if form.timing.days not in ["week", "month"] %} checked{% endif %}> {{ __("Every day") }}</label>
+                </div>
                 <div class="option">
                     <label class="choice"><input type="radio" name="timing[days]" value="week"{% if form.timing.days == "week" %} checked{% endif %}> {{ __("On days of the week") }}</label>
-                    <div class="detail ticks">
+                    <div class="detail chips">
                         {% for value, label in [("monday", __("Monday")), ("tuesday", __("Tuesday")), ("wednesday", __("Wednesday")), ("thursday", __("Thursday")), ("friday", __("Friday")), ("saturday", __("Saturday")), ("sunday", __("Sunday"))] %}
-                        <label class="choice"><input type="checkbox" name="timing[weekdays][]" value="{{ value }}"{% if value in form.timing.weekdays %} checked{% endif %}> {{ label }}</label>
+                        <label><input type="checkbox" name="timing[weekdays][]" value="{{ value }}"{% if value in form.timing.weekdays %} checked{% endif %}><span>{{ label }}</span></label>
                         {% endfor %}
                         {{ said("timing.weekdays") }}
                     </div>
@@ -135,9 +152,9 @@
 
             <details{% if form.timing.months or problems["timing.months"] %} open{% endif %}>
                 <summary>{{ __("Only in some months") }}</summary>
-                <fieldset class="ticks" aria-label="{{ __("Months") }}">
+                <fieldset class="chips" aria-label="{{ __("Months") }}">
                     {% for label in [__("January"), __("February"), __("March"), __("April"), __("May"), __("June"), __("July"), __("August"), __("September"), __("October"), __("November"), __("December")] %}
-                    <label class="choice"><input type="checkbox" name="timing[months][]" value="{{ loop.index }}"{% if loop.index|string in form.timing.months %} checked{% endif %}> {{ label }}</label>
+                    <label><input type="checkbox" name="timing[months][]" value="{{ loop.index }}"{% if loop.index|string in form.timing.months %} checked{% endif %}><span>{{ label }}</span></label>
                     {% endfor %}
                 </fieldset>
                 <p class="help">{{ __("If none is ticked, it runs in every month.") }}</p>
@@ -171,24 +188,38 @@
             {{ said("timezone") }}
         </div>
         {{ tick("enabled", __("Start it at these times"), form.enabled, __("Without this tick, it only runs when somebody runs it.")) }}
-        <div class="preview" data-shows aria-live="polite"></div>
+        </div>
     </section>
 
     <section aria-labelledby="run">
-        <h2 id="run">{{ __("While it runs") }}</h2>
+        <header>
+            <h2 id="run">{{ __("While it runs") }}</h2>
+            <p class="help">{{ __("Limits for a command that is slow or gets stuck.") }}</p>
+        </header>
+        <div>
         {{ tick("prevent_overlap", __("Never run it twice at the same time"), form.prevent_overlap, __("A run that is due while the last one is still running is skipped.")) }}
         {{ tick("every_server", __("Run it on every server"), form.every_server, __("Without this tick, one server runs it.")) }}
         {{ text("time_limit_minutes", __("Stop it after this many minutes"), form.time_limit_minutes, __("Leave it blank for no limit."), "text", "numeric") }}
+        </div>
     </section>
 
     <section aria-labelledby="history">
-        <h2 id="history">{{ __("History") }}</h2>
+        <header>
+            <h2 id="history">{{ __("History") }}</h2>
+            <p class="help">{{ __("Old runs and their output are deleted by themselves.") }}</p>
+        </header>
+        <div>
         {{ text("keep_runs", __("How many runs to keep"), form.keep_runs, __("Leave it blank to keep all."), "text", "numeric") }}
         {{ text("keep_days", __("For how many days to keep them"), form.keep_days, __("Leave it blank for no limit. If both are filled in, a run is deleted as soon as one of them says so."), "text", "numeric") }}
+        </div>
     </section>
 
     <section aria-labelledby="results">
-        <h2 id="results">{{ __("Who gets the results") }}</h2>
+        <header>
+            <h2 id="results">{{ __("Who gets the results") }}</h2>
+            <p class="help">{{ __("Leave the addresses blank if nobody needs a message.") }}</p>
+        </header>
+        <div>
         <fieldset>
             <legend>{{ __("Send a message") }}</legend>
             {% for value, label in [
@@ -215,12 +246,13 @@
             <label class="choice"><input type="checkbox" name="remove_slack_webhook"{% if form.remove_slack_webhook %} checked{% endif %}> {{ __("Remove the saved value") }}</label>
             {% endif %}
         </div>
+        </div>
     </section>
 
-    <p class="actions">
-        <button class="main">{{ __("Save") }}</button>
+    <p class="save">
+        <button class="main">{{ __("Save task") }}</button>
         <a class="button" href="{{ route("fobwatch::pages::task::show", task.id) if task else route("fobwatch::pages::tasks::index") }}">{{ __("Cancel") }}</a>
-        {% if task %}<a class="button away" href="{{ route("fobwatch::pages::edit::confirm", task.id) }}">{{ __("Delete this task") }}</a>{% endif %}
+        {% if task %}<a class="button quiet away" href="{{ route("fobwatch::pages::edit::confirm", task.id) }}">{{ __("Delete task") }}</a>{% endif %}
     </p>
 </form>
 {% endblock %}

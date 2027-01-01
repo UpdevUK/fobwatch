@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::view::View;
 
 use super::layout::Layout;
+use super::recent;
 use super::runs::{Line, PER_PAGE};
 use crate::models::{NotifyOn, Run, Task};
 use crate::outlook::{Next, Starts};
@@ -55,6 +56,7 @@ pub async fn show(Params(task): Params<i64>, request: Request) -> laravel::Resul
             layout => Layout::load(&request, "tasks").await?,
             problems => problems(&task),
             told => told(&task),
+            times => recent::times(task.id, &task.timezone).await?,
             created => changed(task.created_at, task.created_by_name.as_deref(), &task.timezone),
             updated => changed(task.updated_at, task.updated_by_name.as_deref(), &task.timezone),
             schedule, command_line, next, average, runs, task,
@@ -68,17 +70,17 @@ fn problems(task: &Task) -> Vec<String> {
     match task.arguments() {
         Ok(arguments) => problems.extend(tasks::cannot_run(&task.command, &arguments)),
         Err(_) => problems.push(lang::get!(
-            "Its arguments can't be read, because the key of the application has changed. Change the task to fill them in again."
+            "Its arguments can't be read, because the key of the application has changed. Edit the task to fill them in again."
         )),
     }
     if task.timing().is_err() {
         problems.push(lang::get!(
-            "Its schedule can't be read. Change the task to choose again when it runs."
+            "Its schedule can't be read. Edit the task to choose again when it runs."
         ));
     }
     if task.slack_webhook().is_err() {
         problems.push(lang::get!(
-            "Its Slack address can't be read, because the key of the application has changed. Change the task to fill it in again."
+            "Its Slack address can't be read, because the key of the application has changed. Edit the task to fill it in again."
         ));
     }
 

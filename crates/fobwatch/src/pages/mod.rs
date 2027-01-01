@@ -6,6 +6,7 @@ mod form;
 mod layout;
 mod once;
 mod pause;
+mod recent;
 pub(crate) mod runs;
 mod task;
 mod tasks;

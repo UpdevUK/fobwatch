@@ -1,4 +1,4 @@
-<form class="stack" method="post" action="{{ route("fobwatch::pages::pause::store") }}">
+<form class="stack box" method="post" action="{{ route("fobwatch::pages::pause::store") }}">
     {{ csrf_field() }}
     <p>{{ __("No task starts by itself while the tasks are paused. Commands that are running go on, and you can still run a task yourself. Runs that are missed aren't made up for.") }}</p>
     <fieldset{% if problem %} aria-describedby="pause-problem"{% endif %}>
@@ -19,5 +19,5 @@
         </div>
     </fieldset>
     {% if problem %}<p class="problem" id="pause-problem">{{ problem }}</p>{% endif %}
-    <p><button class="main">{{ __("Pause all tasks") }}</button></p>
+    <p class="after"><button class="main">{{ __("Pause all tasks") }}</button></p>
 </form>

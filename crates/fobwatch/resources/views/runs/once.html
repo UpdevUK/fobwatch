@@ -1,15 +1,22 @@
 {% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import trail %}
 {% from "fobwatch::tasks.arguments" import arguments %}
-{% block title %}{{ __("Run something else now") }}{% endblock %}
+{% block title %}{{ __("Run a command once") }}{% endblock %}
 {% block content %}
-<h1>{{ __("Run something else now") }}</h1>
+{{ trail([(__("History"), route("fobwatch::pages::runs::index"))]) }}
+<div class="head"><h1>{{ __("Run a command once") }}</h1></div>
 {% if problems %}
 <div class="notice bad" role="alert"><p>{{ __("It isn't started yet. Please correct what is marked below.") }}</p></div>
 {% endif %}
 <form class="form" method="post" action="{{ route("fobwatch::pages::once::store") }}">
     {{ csrf_field() }}
     <input type="hidden" name="command" value="{{ command.name }}">
-    <section>
+    <section aria-labelledby="what">
+        <header>
+            <h2 id="what">{{ __("What it does") }}</h2>
+            <p class="help">{{ __("It starts right away, and its run shows up in the history.") }}</p>
+        </header>
+        <div>
         <div class="field">
             <span class="label">{{ __("Command") }}</span>
             <p class="command"><code>{{ command.name }}</code>
@@ -25,9 +32,10 @@
             {% if problems.time_limit_minutes %}<p class="problem">{{ __(problems.time_limit_minutes) }}</p>{% endif %}
             <p class="help" id="time_limit_minutes-help">{{ __("Leave it blank for no limit.") }}</p>
         </div>
+        </div>
     </section>
-    <p class="actions">
-        <button class="main">{{ __("Run it") }}</button>
+    <p class="save">
+        <button class="main">{{ __("Run command") }}</button>
         <a class="button" href="{{ route("fobwatch::pages::runs::index") }}">{{ __("Cancel") }}</a>
     </p>
 </form>

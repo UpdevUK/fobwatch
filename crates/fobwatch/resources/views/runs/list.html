@@ -1,6 +1,6 @@
 {# A list of runs. The page of a task leaves out what they are runs of. #}
 {% macro table(list, titles=True) %}
-{% from "fobwatch::parts" import badge, pages %}
+{% from "fobwatch::parts" import pages, state %}
 <table class="list">
     <caption data-found>{{ trans_choice(list.total, ":count run", ":count runs") }}</caption>
     <thead>
@@ -24,7 +24,7 @@
             {% else %}
             <th scope="row"><a href="{{ route("fobwatch::pages::runs::show", run.id) }}">{{ run.time }}</a>{% if run.by %} <span class="help">{{ run.by }}</span>{% endif %}</th>
             {% endif %}
-            <td data-label="{{ __("Result") }}">{{ badge(run.status, run.label) }}{% if run.reason %}<span class="help">{{ run.reason }}</span>{% endif %}</td>
+            <td data-label="{{ __("Result") }}">{{ state(run.status, run.label) }}{% if run.reason %}<span class="help">{{ run.reason }}</span>{% endif %}</td>
             <td data-label="{{ __("Took") }}">{{ run.took or "–" }}</td>
             <td data-label="{{ __("Server") }}">{{ run.server or "–" }}</td>
         </tr>

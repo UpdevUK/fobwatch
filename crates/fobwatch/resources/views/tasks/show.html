@@ -1,19 +1,21 @@
 {% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import switch, trail %}
 {% from "fobwatch::runs.list" import table %}
 {% block title %}{{ task.description }}{% endblock %}
 {% block content %}
+{{ trail([(__("Tasks"), route("fobwatch::pages::tasks::index"))]) }}
 <div class="head">
-    <h1>{{ task.description }}</h1>
+    <div>
+        <h1>{{ task.description }}</h1>
+        <p>{{ schedule or __("Unknown schedule") }} ({{ task.timezone }})</p>
+    </div>
     <div class="actions">
+        {{ switch(task, __("Start it when it is due")) }}
+        <a class="button quiet" href="{{ route("fobwatch::pages::edit::confirm", task.id) }}">{{ __("Delete") }}</a>
+        <a class="button" href="{{ route("fobwatch::pages::edit::edit", task.id) }}">{{ __("Edit") }}</a>
         <form method="post" action="{{ route("fobwatch::pages::tasks::run", task.id) }}">
             {{ csrf_field() }}
             <button class="main">{{ __("Run now") }}</button>
-        </form>
-        <a class="button" href="{{ route("fobwatch::pages::edit::edit", task.id) }}">{{ __("Change") }}</a>
-        <a class="button" href="{{ route("fobwatch::pages::edit::confirm", task.id) }}">{{ __("Delete") }}</a>
-        <form method="post" action="{{ route("fobwatch::pages::tasks::disable" if task.enabled else "fobwatch::pages::tasks::enable", task.id) }}">
-            {{ csrf_field() }}
-            <button class="switch" role="switch" aria-checked="{{ "true" if task.enabled else "false" }}" aria-label="{{ __("Start it when it is due") }}"><span aria-hidden="true">{{ __("On") if task.enabled else __("Off") }}</span></button>
         </form>
     </div>
 </div>
@@ -21,29 +23,44 @@
 <div class="notice bad"><p>{{ __(problem) }}</p></div>
 {% endfor %}
 
-<dl class="facts">
-    <div><dt>{{ __("Command") }}</dt><dd><code>{{ command_line }}</code></dd></div>
-    <div><dt>{{ __("Runs") }}</dt><dd>{{ schedule or __("Unknown") }} ({{ task.timezone }})</dd></div>
-    <div><dt>{{ __("Next run") }}</dt><dd>{% for time in next %}{{ time }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>
-    <div><dt>{{ __("Average") }}</dt><dd>{{ average or __("None yet") }}</dd></div>
-    <div><dt>{{ __("Is stopped after") }}</dt><dd>{{ trans_choice(task.time_limit_minutes, ":count minute", ":count minutes") if task.time_limit_minutes else __("No limit") }}</dd></div>
-    <div><dt>{{ __("Twice at the same time") }}</dt><dd>{{ __("Never") if task.prevent_overlap else __("Possible") }}</dd></div>
-    <div><dt>{{ __("Servers") }}</dt><dd>{{ __("Every server runs it") if task.every_server else __("One server runs it") }}</dd></div>
-    <div><dt>{{ __("Results go to") }}</dt><dd>{{ told or __("Nobody") }}</dd></div>
-    <div><dt>{{ __("Runs are kept") }}</dt><dd>
-        {%- if task.keep_runs %}{{ trans_choice(task.keep_runs, "The last one", "The last :count") }}{% endif %}
-        {%- if task.keep_runs and task.keep_days %}, {% endif %}
-        {%- if task.keep_days %}{{ trans_choice(task.keep_days, "for one day", "for :count days") }}{% endif %}
-        {%- if not task.keep_runs and not task.keep_days %}{{ __("All of them") }}{% endif -%}
-    </dd></div>
-    <div><dt>{{ __("Created") }}</dt><dd>{{ created }}</dd></div>
-    <div><dt>{{ __("Changed") }}</dt><dd>{{ updated }}</dd></div>
-</dl>
-
-<h2>{{ __("History") }}</h2>
-{% if runs.data %}
-{{ table(runs, titles=False) }}
-{% else %}
-<p class="empty">{{ __("It hasn't run yet.") }}</p>
-{% endif %}
+<div class="split">
+    <div class="rail">
+        <h2 class="unseen">{{ __("Settings") }}</h2>
+        <dl class="facts">
+            <div class="wide"><dt>{{ __("Command") }}</dt><dd><code>{{ command_line }}</code></dd></div>
+            <div><dt>{{ __("Next runs") }}</dt><dd>{% for time in next %}{{ time }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>
+            <div><dt>{{ __("Average time") }}</dt><dd>{{ average or __("None yet") }}</dd></div>
+            <div><dt>{{ __("Time limit") }}</dt><dd>{{ trans_choice(task.time_limit_minutes, ":count minute", ":count minutes") if task.time_limit_minutes else __("None") }}</dd></div>
+            <div><dt>{{ __("Still running") }}</dt><dd>{{ __("The next run is skipped") if task.prevent_overlap else __("The next run starts beside it") }}</dd></div>
+            <div><dt>{{ __("Runs on") }}</dt><dd>{{ __("Every server") if task.every_server else __("One server") }}</dd></div>
+            <div><dt>{{ __("Messages") }}</dt><dd>{{ told or __("Nobody gets one") }}</dd></div>
+            <div><dt>{{ __("History kept") }}</dt><dd>
+                {%- if task.keep_runs %}{{ trans_choice(task.keep_runs, "The last run", "The last :count runs") }}{% endif %}
+                {%- if task.keep_runs and task.keep_days %}, {% endif %}
+                {%- if task.keep_days %}{{ trans_choice(task.keep_days, "for one day", "for :count days") }}{% endif %}
+                {%- if not task.keep_runs and not task.keep_days %}{{ __("All of it") }}{% endif -%}
+            </dd></div>
+            <div><dt>{{ __("Created") }}</dt><dd>{{ created }}</dd></div>
+            <div><dt>{{ __("Edited") }}</dt><dd>{{ updated }}</dd></div>
+        </dl>
+    </div>
+    <div class="main">
+        {% if times %}
+        <figure class="chart box">
+            <figcaption><strong>{{ __("Run times") }}</strong> <span class="help">{{ __("Longest that worked: :time", time=times.longest) }}</span></figcaption>
+            <div class="bars" aria-hidden="true">
+                {%- for _ in range(times.missing) %}<span class="bar none"></span>{% endfor %}
+                {%- for bar in times.bars %}<a class="bar {{ bar.status }} h{{ bar.height }}{% if bar.over %} over{% endif %}" href="{{ route("fobwatch::pages::runs::show", bar.id) }}" tabindex="-1" data-tip="{{ bar.about }}"></a>{% endfor -%}
+            </div>
+            <p class="help"><span>{{ times.first }}</span><span>{{ times.last }}</span></p>
+        </figure>
+        {% endif %}
+        <h2>{{ __("Runs") }}</h2>
+        {% if runs.data %}
+        {{ table(runs, titles=False) }}
+        {% else %}
+        <p class="empty">{{ __("It hasn't run yet.") }}</p>
+        {% endif %}
+    </div>
+</div>
 {% endblock %}

@@ -1,9 +1,9 @@
 {% extends "fobwatch::layout" %}
 {% block title %}{{ __("Choose a command") }}{% endblock %}
 {% block content %}
-<h1>{{ __("Choose a command") }}</h1>
+<div class="head"><div><h1>{{ __("Choose a command") }}</h1>{% if commands %}<p>{{ __("These are the commands that the application allows here.") }}</p>{% endif %}</div></div>
 {% if commands %}
-<ul class="commands">
+<ul class="commands box">
     {% for command in commands %}
     <li>
         {% if command.problem %}
@@ -22,5 +22,5 @@
     <p>{{ __("A developer decides which commands people can use here, with allow_commands in the code of the application.") }}</p>
 </div>
 {% endif %}
-<p class="after"><a class="button" href="{{ back }}">{{ __("Cancel") }}</a></p>
+<p><a class="button" href="{{ back }}">{{ __("Cancel") }}</a></p>
 {% endblock %}
