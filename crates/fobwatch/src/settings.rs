@@ -1,0 +1,100 @@
+use laravel::config::Section;
+
+use crate::timing::find_zone;
+
+/// The settings of Fobwatch. They come from the environment, and [`with_config`] can change them.
+///
+/// ```
+/// use fobwatch::{Fobwatch, FobwatchConfig};
+/// use laravel::Application;
+///
+/// Application::configure()
+///     .with_providers(|providers| {
+///         providers.add(Fobwatch::new());
+///     })
+///     .with_config(|config, _| {
+///         config.section_mut::<FobwatchConfig>().path = "admin/schedule".into();
+///     });
+/// ```
+///
+/// [`with_config`]: laravel::foundation::ApplicationBuilder::with_config
+#[derive(Debug, Clone, Section)]
+#[non_exhaustive]
+pub struct FobwatchConfig {
+    /// `FOBWATCH_PATH`: where the pages are, without the first slash.
+    #[env("FOBWATCH_PATH", default = "fobwatch")]
+    pub path: String,
+
+    /// `FOBWATCH_TIMEZONE`: the time zone that new tasks start with, and that pages use for times that don't belong to a
+    /// task.
+    #[env("FOBWATCH_TIMEZONE", default = "UTC")]
+    pub timezone: String,
+
+    /// `FOBWATCH_SERVER`: the name of this server. Without it, the name of the machine is used. Set it if two machines
+    /// have the same name.
+    #[env("FOBWATCH_SERVER")]
+    pub server: Option<String>,
+
+    /// `FOBWATCH_MAX_PARALLEL`: how many commands one server runs at the same time. The others wait.
+    #[env("FOBWATCH_MAX_PARALLEL", default = 10)]
+    pub max_parallel: u32,
+
+    /// `FOBWATCH_PICKUP_SECONDS`: how often the scheduler looks for runs that somebody asked for. With 0 it looks once a
+    /// minute, and `schedule:run` ends when its commands have.
+    #[env("FOBWATCH_PICKUP_SECONDS", default = 2)]
+    pub pickup_seconds: u32,
+
+    /// `FOBWATCH_OUTPUT_KB`: how much of a command's output is kept, in kilobytes. Longer output loses its beginning.
+    #[env("FOBWATCH_OUTPUT_KB", default = 256)]
+    pub output_kb: u32,
+
+    /// `FOBWATCH_KEEP_ONE_OFF_DAYS`: for how many days the runs of commands without a task are kept. With 0 they are
+    /// kept for ever.
+    #[env("FOBWATCH_KEEP_ONE_OFF_DAYS", default = 90)]
+    pub keep_one_off_days: u32,
+}
+
+/// The longest name of a server that the tables hold.
+const SERVER_LENGTH: usize = 100;
+
+impl FobwatchConfig {
+    /// Refuses values that would only fail later, when nobody is looking.
+    pub(crate) fn check(&self) -> laravel::Result<()> {
+        let mut problems = Vec::new();
+        let path = self.path.trim_matches('/');
+        if path.is_empty() || path.contains(['{', '}', '?', '#', ' ']) {
+            problems.push(format!(
+                "`FOBWATCH_PATH` must be a path such as `fobwatch`, not `{}`",
+                self.path
+            ));
+        }
+        if find_zone(&self.timezone).is_err() {
+            problems.push(format!(
+                "`FOBWATCH_TIMEZONE` must be a time zone such as `Europe/London`, not `{}`",
+                self.timezone
+            ));
+        }
+        if let Some(server) = &self.server
+            && (server.trim().is_empty() || server.chars().count() > SERVER_LENGTH)
+        {
+            problems.push(format!("`FOBWATCH_SERVER` must have 1 to {SERVER_LENGTH} characters"));
+        }
+        if self.max_parallel == 0 {
+            problems.push("`FOBWATCH_MAX_PARALLEL` must be at least 1, or nothing would run".to_owned());
+        }
+        if self.pickup_seconds > 30 {
+            problems.push("`FOBWATCH_PICKUP_SECONDS` must be at most 30, or 0 to look once a minute".to_owned());
+        }
+        if !(1..=16 * 1024).contains(&self.output_kb) {
+            problems.push("`FOBWATCH_OUTPUT_KB` must be from 1 to 16384".to_owned());
+        }
+        if problems.is_empty() {
+            return Ok(());
+        }
+
+        Err(laravel::Error::msg(format!(
+            "the settings of Fobwatch are invalid:\n  - {}",
+            problems.join("\n  - ")
+        )))
+    }
+}
