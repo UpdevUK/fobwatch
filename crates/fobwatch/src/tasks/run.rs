@@ -151,7 +151,7 @@ pub async fn stop_run(run_id: i64, by: impl Into<ChangedBy>) -> laravel::Result<
     }
     let run = Run::find_or_fail(run_id).await?;
     if ended > 0 {
-        runner::tell_finished(&run).await;
+        runner::finished(&run).await;
     }
 
     Ok(run)

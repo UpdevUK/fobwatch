@@ -56,7 +56,7 @@ pub(super) async fn add(worker: &Worker, minute: Timestamp) -> laravel::Result<(
         let line = command_line(catalogue, &task);
         let added = add_run(&task, worker, minute, line, status, reason).await?;
         if let Some(run) = added.filter(|run| !run.status.is_active()) {
-            runner::tell_finished(&run).await;
+            runner::finished(&run).await;
         }
     }
 

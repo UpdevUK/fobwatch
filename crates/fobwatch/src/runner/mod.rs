@@ -18,7 +18,7 @@ use self::tail::Tail;
 use crate::commands::{Arguments, Catalogue};
 use crate::events::{RunFinished, RunStarted, tell};
 use crate::models::{Run, RunStatus};
-use crate::{FobwatchConfig, sealed};
+use crate::{FobwatchConfig, cleaning, sealed};
 
 /// How often the output of a running command is saved. More often at first, because somebody may be waiting for it.
 const SAVE_EVERY: Duration = Duration::from_secs(5);
@@ -129,9 +129,9 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
     };
 
     let (output, truncated) = tail.lock().unwrap_or_else(PoisonError::into_inner).text();
-    let finished = loop {
+    let run = loop {
         match record::finish(&run, &claim, &ending, duration, &output, truncated).await {
-            Ok(finished) => break finished,
+            Ok(run) => break run,
             Err(error) => {
                 laravel::report(error);
                 if began.elapsed() > duration + keep_trying {
@@ -142,14 +142,17 @@ pub(crate) async fn run(run: Run, claim: Claim, orders: watch::Receiver<Order>, 
         }
     };
     // Without a row, the task was deleted while the command ran.
-    if let Some(run) = finished {
-        tell_finished(&run).await;
+    if let Some(run) = run {
+        finished(&run).await;
     }
 }
 
-/// Tells the application that a run is over.
-pub(crate) async fn tell_finished(run: &Run) {
+/// Does what follows when a run is over, whatever its result. A failure here doesn't change the result.
+pub(crate) async fn finished(run: &Run) {
     tell(RunFinished::new(run).dispatch().await);
+    if let Err(error) = cleaning::after(run).await {
+        laravel::report(error);
+    }
 }
 
 /// Turns the stored command into words, with the rules and the arguments as they are now.

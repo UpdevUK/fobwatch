@@ -4,6 +4,7 @@
 //! which [`models`] reads. [`Timing`] works out when a task runs, and [`tasks`] creates and changes tasks.
 
 mod changed_by;
+mod cleaning;
 mod cli;
 #[cfg_attr(not(test), expect(dead_code, reason = "the pages will use the rest"))]
 mod commands;
