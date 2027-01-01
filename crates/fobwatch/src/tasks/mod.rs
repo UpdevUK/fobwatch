@@ -1,4 +1,4 @@
-//! Creates and changes tasks from code.
+//! Creates and changes tasks from code, runs them, and pauses them.
 //!
 //! The pages use the same functions, so the same rules hold everywhere.
 //!
@@ -23,6 +23,7 @@
 
 mod check;
 mod pause;
+mod run;
 mod settings;
 
 use laravel::db;
@@ -30,6 +31,7 @@ use laravel::model::{create, update};
 use laravel::validation::{InvalidInput, ValidationError};
 
 pub use self::pause::{current_pause, pause, resume};
+pub use self::run::{OneOff, run_now, run_once, stop_run};
 pub use self::settings::TaskSettings;
 use crate::ChangedBy;
 use crate::events::{TaskCreated, TaskDeleted, TaskDeleting, TaskDisabled, TaskEnabled, TaskSaving, TaskUpdated, tell};
@@ -230,11 +232,7 @@ fn saving(task_id: Option<i64>, settings: &TaskSettings, by: &ChangedBy) -> Task
 
 /// The arguments and the Slack address, encrypted. None instead of nothing.
 fn sealed_values(settings: &TaskSettings) -> Result<(Option<String>, Option<String>), ValidationError> {
-    let arguments = Some(&settings.arguments)
-        .filter(|arguments| !arguments.is_empty())
-        .map(sealed::seal)
-        .transpose()
-        .map_err(ValidationError::Failed)?;
+    let arguments = sealed::unless_empty(&settings.arguments).map_err(ValidationError::Failed)?;
     let slack = settings
         .slack_webhook
         .as_ref()

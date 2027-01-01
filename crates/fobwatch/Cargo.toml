@@ -33,6 +33,10 @@ name = "provider"
 required-features = ["database-sqlite"]
 
 [[test]]
+name = "runs"
+required-features = ["database-sqlite"]
+
+[[test]]
 name = "scheduler"
 required-features = ["database-sqlite"]
 
