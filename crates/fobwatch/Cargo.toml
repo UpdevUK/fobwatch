@@ -1,0 +1,36 @@
+[package]
+name = "fobwatch"
+description = "A schedule manager for Laravel for Rust, a Rust alternative to Laravel Totem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["laravel", "scheduler", "cron", "dashboard", "tasks"]
+categories = ["date-and-time", "web-programming"]
+include = ["src", "README.md", "LICENSE.md"]
+
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.7", default-features = false, features = ["database"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[[test]]
+name = "provider"
+required-features = ["database-sqlite"]
+
+# The application picks its database. A default here would be forced on every application, because Cargo unifies
+# features.
+[features]
+database-sqlite = ["laravel/database-sqlite"]
+database-postgres = ["laravel/database-postgres"]
+database-mysql = ["laravel/database-mysql"]
+
+# The framework doesn't build without a database.
+[package.metadata.docs.rs]
+features = ["database-sqlite"]
+
+[lints]
+workspace = true

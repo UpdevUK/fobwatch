@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Without the event, the nightly run would cancel the tests of a push to main.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # With debug information, the test programs fill the disk of the runner. A panic names its line without it too.
+  CARGO_PROFILE_DEV_DEBUG: none
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  lint:
+    name: Format, clippy and docs
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo doc --workspace --no-deps --all-features --locked
+      # Builds what crates.io would get. The framework doesn't build without a database.
+      - run: cargo package --workspace --features fobwatch/database-sqlite --locked
+
+  test:
+    name: Tests
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --all-features --locked
+
+  databases:
+    name: Tests on every database
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The versions that the framework is tested on.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: password
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: password
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -ppassword" --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11.7
+        env:
+          MARIADB_ROOT_PASSWORD: password
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      LARAVEL_TEST_POSTGRES_URL: postgres://postgres:password@127.0.0.1:5432/postgres
+      LARAVEL_TEST_MYSQL_URL: mysql://root:password@127.0.0.1:3306/mysql
+      LARAVEL_TEST_MARIADB_URL: mariadb://root:password@127.0.0.1:3307/mysql
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # The examples of the documentation don't depend on a database. The job above checks them.
+      - run: cargo test --workspace --all-features --locked --no-fail-fast --tests -- --include-ignored
+      # A linker that ends with a bus error has filled the disk.
+      - run: df -h .
+        if: always()
+
+  # An application takes the newest versions that `Cargo.toml` allows, and not those of our lock file. With a newer Rust
+  # than ours, that includes versions that need one.
+  newest:
+    name: Tests with the newest dependencies
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # A new release can deprecate something without breaking anybody's build.
+      RUSTFLAGS: ""
+      # This comes before `rust-toolchain.toml`.
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable
+      - run: cargo update --ignore-rust-version
+      - run: cargo test --workspace --all-features
+
+  features:
+    name: Builds with ${{ matrix.driver }} only
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [database-sqlite, database-postgres, database-mysql]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --package fobwatch --features ${{ matrix.driver }} --locked
+
+  dependencies:
+    name: Advisories, licences and sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: scripts/check-prereleases
+      - uses: EmbarkStudios/cargo-deny-action@v2
