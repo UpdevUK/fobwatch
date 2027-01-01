@@ -1,6 +1,7 @@
 //! When a task runs: [`Timing`] and what it is made of.
 
 mod clock;
+mod plain;
 mod plan;
 mod words;
 mod zone;

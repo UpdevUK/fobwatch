@@ -194,7 +194,8 @@ fn prepare(run: &Run) -> Result<Child, Ending> {
     })
 }
 
-fn binary() -> std::io::Result<PathBuf> {
+/// The program to start commands with.
+pub(crate) fn binary() -> std::io::Result<PathBuf> {
     if let Some(binary) = &laravel::config().section::<RunnerOptions>().binary {
         return Ok(binary.clone());
     }

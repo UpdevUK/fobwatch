@@ -8,9 +8,11 @@ mod once;
 mod pause;
 mod recent;
 pub(crate) mod runs;
+mod scheduler;
 mod task;
 mod tasks;
 mod theme;
+mod upcoming;
 
 use laravel::container::Registrar;
 use laravel::http::MiddlewareGroup;
@@ -57,6 +59,8 @@ pub(crate) fn register(app: &mut Registrar, middleware: Vec<MiddlewareGroup>, ac
             route.post("/runs/new", once::store);
             route.get("/runs/{run}", runs::show);
             route.post("/runs/{run}/stop", runs::stop);
+            route.get("/upcoming", upcoming::index);
+            route.get("/scheduler", scheduler::show);
             route.get("/pause", pause::show);
             route.post("/pause", pause::store);
             route.delete("/pause", pause::destroy);

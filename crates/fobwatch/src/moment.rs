@@ -43,25 +43,24 @@ pub(crate) fn on_clock(moment: Timestamp, zone: &str) -> String {
 /// When a run starts. On a day when the clocks change, it says what they did to it.
 pub(crate) fn of_run(run: &Occurrence, zone: &str) -> String {
     let time = on_clock(run.at, zone);
-    let Some(change) = run.change else {
+    let Some(change) = change(run) else {
         return time;
     };
     // The time alone could mean two moments.
     let clock = find_zone(zone).unwrap_or(laravel::time::tz::TimeZone::UTC);
-    let offset = clock.to_offset(run.at);
-    match change {
+
+    format!("{time} (UTC{}), {change}", clock.to_offset(run.at))
+}
+
+/// What the clocks did to a run, on a day when they change.
+pub(crate) fn change(run: &Occurrence) -> Option<String> {
+    Some(match run.change? {
         Change::MovedFrom(planned) => lang::get!(
-            ":time (UTC:offset), moved from :planned because the clocks change",
-            time = time,
-            offset = offset,
+            "moved from :planned because the clocks change",
             planned = planned.strftime("%H:%M")
         ),
-        Change::SecondTime => lang::get!(
-            ":time (UTC:offset), for the second time because the clocks change",
-            time = time,
-            offset = offset
-        ),
-    }
+        Change::SecondTime => lang::get!("for the second time because the clocks change"),
+    })
 }
 
 /// The time that stands for a run: when it started, or when it should have.

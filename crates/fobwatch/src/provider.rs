@@ -9,7 +9,7 @@ use laravel::http::{IntoMiddleware, MiddlewareGroup, Request};
 use crate::commands::CommandRules;
 use crate::pages::{self, access};
 use crate::runner::RunnerOptions;
-use crate::{FobwatchConfig, cli, scheduler};
+use crate::{FobwatchConfig, cli, in_code, scheduler};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -175,7 +175,7 @@ impl ServiceProvider for Fobwatch {
             self.access.clone().unwrap_or_else(access::only_locally),
         );
         cli::add(app.commands());
-        app.schedule().call(scheduler::tick).name("fobwatch").every_minute();
+        app.schedule().call(scheduler::tick).name(in_code::TICK).every_minute();
     }
 
     async fn boot(&self, app: &Container) -> laravel::Result<()> {

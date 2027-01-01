@@ -8,6 +8,7 @@ mod cleaning;
 mod cli;
 mod commands;
 pub mod events;
+mod in_code;
 pub mod models;
 mod moment;
 pub mod notifications;

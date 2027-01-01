@@ -72,6 +72,10 @@ required-features = ["database-sqlite"]
 name = "tasks"
 required-features = ["database-sqlite"]
 
+[[test]]
+name = "upcoming"
+required-features = ["database-sqlite"]
+
 # The application picks its database. A default here would be forced on every application, because Cargo unifies
 # features.
 [features]

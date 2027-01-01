@@ -1,4 +1,4 @@
-{% from "fobwatch::parts" import hidden_method %}
+{% from "fobwatch::parts" import hidden_method, state %}
 {% set nonce = csp_nonce() %}
 <!doctype html>
 <html lang="{{ layout.language }}" data-theme="{{ layout.theme }}">
@@ -22,11 +22,13 @@
         <nav aria-label="{{ __("Pages") }}">
             {% for section, handler, label in [
                 ("tasks", "fobwatch::pages::tasks::index", __("Tasks")),
+                ("upcoming", "fobwatch::pages::upcoming::index", __("Upcoming")),
                 ("history", "fobwatch::pages::runs::index", __("History")),
             ] %}
             <a href="{{ route(handler) }}"{% if layout.section == section %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}
         </nav>
+        <a class="health" href="{{ route("fobwatch::pages::scheduler::show") }}"{% if layout.section == "scheduler" %} aria-current="page"{% endif %}>{{ state("failed", __("Scheduler not running")) if layout.silent else state("succeeded", __("Scheduler running")) }}</a>
     </div></header>
 
     {% if layout.silent %}
