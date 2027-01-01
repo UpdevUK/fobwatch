@@ -6,7 +6,7 @@ use crate::runner::record::{self, Claimed, Worker};
 use crate::runner::{self, Orders};
 use crate::tasks;
 
-/// How long a planned run waits for a free place. Much later, it would do more harm than good.
+/// How long a planned run waits for a free slot. Much later, it would do more harm than good.
 const PLANNED_MINUTES: i64 = 60;
 
 /// How long a run waits that somebody asked for. Nobody expects it to start hours later.

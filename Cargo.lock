@@ -988,12 +988,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "fobwatch-example"
+version = "0.1.0"
+dependencies = [
+ "fobwatch",
+ "laravel-rust",
+ "tokio",
+]
+
+[[package]]
 name = "fobwatch-test-app"
 version = "0.1.0"
 dependencies = [
  "fobwatch",
  "laravel-rust",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

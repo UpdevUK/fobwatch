@@ -306,7 +306,7 @@ async fn switches_a_task_off_and_on(app: Application) -> laravel::Result<()> {
         .from("/fobwatch?q=rep")
         .await
         .assert_redirect_back()
-        .assert_session_has("fobwatch_done", "“Report” is off. It no longer starts by itself.");
+        .assert_session_has("fobwatch_done", "“Report” is off and no longer starts on its schedule.");
     let changed = Task::find_or_fail(task.id).await?;
     assert_eq!(
         (changed.enabled, changed.updated_by_name.as_deref()),
@@ -365,7 +365,7 @@ async fn pauses_and_resumes(app: Application) -> laravel::Result<()> {
         .follow_redirects()
         .await
         .assert_see("All tasks have been paused since 9 Jul 2026, 08:30 (UTC) by Grace.")
-        .assert_see("They start again by themselves on 9 Jul 2026, 12:30 (UTC).")
+        .assert_see("They start again automatically on 9 Jul 2026, 12:30 (UTC).")
         .assert_view_has("list.data.0.next", "9 Jul 2026, 12:31");
     app.post("/fobwatch/pause")
         .form([("how", "until"), ("until", "2026-07-10T09:00")])
@@ -440,7 +440,7 @@ async fn warns_when_no_scheduler_runs(app: Application) -> laravel::Result<()> {
     app.travel(1.minute());
     app.get("/fobwatch/pause")
         .await
-        .assert_see("The scheduler isn't running, so no task starts. It ran last on 9 Jul 2026, 08:30 (UTC).");
+        .assert_see("The scheduler isn't running, so no task starts. It last ran on 9 Jul 2026, 08:30 (UTC).");
 
     Ok(())
 }

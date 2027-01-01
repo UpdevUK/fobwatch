@@ -6,7 +6,7 @@
 <div class="head"><h1>{{ __("Import tasks") }}</h1></div>
 <form class="stack box" method="post" action="{{ route("fobwatch::pages::transfer::store") }}" enctype="multipart/form-data">
     {{ csrf_field() }}
-    <p>{{ __("Take a file that “Export” has made in another environment. You see what would change before anything is saved.") }}</p>
+    <p>{{ __("Choose a file that was exported in another environment. You see what would change before anything is saved.") }}</p>
     <div class="field">
         <label for="file">{{ __("File with tasks") }}</label>
         <input id="file" type="file" name="file" accept=".json,application/json"{% if problem %} aria-invalid="true" aria-describedby="file-problem"{% endif %}>

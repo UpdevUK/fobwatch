@@ -100,7 +100,7 @@ async fn refuses_to_run_what_is_no_longer_valid(_: Application) -> laravel::Resu
         .await?;
     let found = mistakes(tasks::run_now(id, "test").await);
     assert!(
-        found[0].0 == "arguments" && found[0].1.contains("another key"),
+        found[0].0 == "arguments" && found[0].1.contains("a different application key"),
         "{found:?}"
     );
     assert_eq!(Run::query().count().await?, 0);

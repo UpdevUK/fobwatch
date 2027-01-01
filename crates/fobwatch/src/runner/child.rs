@@ -50,7 +50,7 @@ impl Child {
         // The shell would report such a file as the output of the command.
         if !is_program(&self.binary) {
             return Ending::could_not_start(format!(
-                "The program of the application isn't at {} any more.",
+                "The application's binary is no longer at {}.",
                 self.binary.display()
             ));
         }

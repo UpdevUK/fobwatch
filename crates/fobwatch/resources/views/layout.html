@@ -56,12 +56,12 @@
     </main>
 
     <footer class="foot"><div class="wrap">
-        <p>{{ __("Times are on the clocks of :zone unless another time zone is named.", zone=layout.timezone) }}</p>
+        <p>{{ __("Times are in :zone unless another time zone is shown.", zone=layout.timezone) }}</p>
         <form class="themes" method="post" action="{{ route("fobwatch::pages::theme::store") }}">
             {{ csrf_field() }}
-            <span id="colours">{{ __("Colours") }}</span>
+            <span id="colours">{{ __("Theme") }}</span>
             <div role="group" aria-labelledby="colours">
-                {% for theme, label in [("light", __("Light")), ("dark", __("Dark")), ("browser", __("Like the browser"))] %}
+                {% for theme, label in [("light", __("Light")), ("dark", __("Dark")), ("browser", __("System"))] %}
                 <button name="theme" value="{{ theme }}" aria-pressed="{{ "true" if layout.theme == theme else "false" }}">{{ label }}</button>
                 {% endfor %}
             </div>

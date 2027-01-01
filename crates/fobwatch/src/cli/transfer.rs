@@ -76,7 +76,7 @@ impl Import {
         console.new_line();
         if broken > 0 && !self.skip_problems {
             return Err(laravel::Error::msg(format!(
-                "Nothing is imported, because {} can't be saved. Solve the problems above, import the file on the page to fill in secrets, or leave these tasks out with --skip-problems.",
+                "Nothing was imported, because {} can't be saved. Fix the problems above, import the file on the page to fill in secrets, or leave these tasks out with --skip-problems.",
                 tasks(broken)
             )));
         }
@@ -102,7 +102,7 @@ impl Import {
             Err((place, problems)) => {
                 let messages: Vec<&str> = problems.iter().map(|problem| problem.message.as_str()).collect();
                 return Err(laravel::Error::msg(format!(
-                    "Nothing is imported, because the application refused “{}”: {}",
+                    "Nothing was imported, because the application refused “{}”: {}",
                     plan.0[place].name,
                     messages.join(" ")
                 )));

@@ -119,7 +119,7 @@ async fn says_what_keeps_a_task_from_working(app: Application) -> laravel::Resul
         .await
         .assert_see("Its arguments can't be read")
         .assert_see("Its schedule can't be read")
-        .assert_see("Its Slack address can't be read");
+        .assert_see("Its Slack webhook URL can't be read");
     assert_eq!(problems().await, 3);
 
     Ok(())
@@ -215,7 +215,7 @@ async fn shows_a_run(app: Application) -> laravel::Result<()> {
         .assert_view_has("took", "1 min 30 s")
         .assert_see("Line one")
         .assert_see_html("&lt;script&gt;")
-        .assert_see("This is the end of it.")
+        .assert_see("This is the end of its output.")
         .assert_see("web-1")
         .assert_dont_see("Stop run");
 

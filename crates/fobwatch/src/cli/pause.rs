@@ -7,7 +7,7 @@ use crate::{FobwatchConfig, moment, tasks};
 #[derive(Debug, clap::Parser)]
 #[command(name = "fobwatch:pause")]
 pub(super) struct Pause {
-    /// When they go on by themselves, such as "2026-10-08 09:00". Add a time zone if it isn't FOBWATCH_TIMEZONE
+    /// When they start again on their own, such as "2026-10-08 09:00". Add a time zone if it isn't FOBWATCH_TIMEZONE
     #[arg(long)]
     until: Option<String>,
 }

@@ -8,7 +8,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.uuid("uuid").unique();
             table.string("description");
             table.string("command");
-            // Encrypted, like the Slack address. An argument can be a password.
+            // Encrypted, like the Slack webhook URL. An argument can be a password.
             table.long_text("arguments").nullable();
             table.json("timing");
             table.string("timezone").length(64);

@@ -174,7 +174,7 @@ pub async fn disable(Params(task): Params<i64>, request: Request) -> laravel::Re
 
     back_with(result.map(|task| {
         lang::get!(
-            "“:task” is off. It no longer starts by itself.",
+            "“:task” is off and no longer starts on its schedule.",
             task = task.description
         )
     }))

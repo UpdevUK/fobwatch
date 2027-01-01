@@ -92,7 +92,7 @@ impl Task {
     ///
     /// # Errors
     ///
-    /// Fails if the arguments or the Slack address were encrypted with a key that the application no longer has.
+    /// Fails if the arguments or the Slack webhook URL were encrypted with a key that the application no longer has.
     pub fn settings(&self) -> laravel::Result<TaskSettings> {
         Ok(self.settings_with(self.arguments()?, self.timing()?, self.slack_webhook()?))
     }
@@ -134,7 +134,7 @@ impl Task {
             .map_or_else(|| Ok(Arguments::new()), sealed::open)
     }
 
-    /// Opens the Slack address.
+    /// Opens the Slack webhook URL.
     pub(crate) fn slack_webhook(&self) -> laravel::Result<Option<String>> {
         self.sealed_slack_webhook.as_deref().map(sealed::open).transpose()
     }

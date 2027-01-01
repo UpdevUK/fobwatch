@@ -120,19 +120,37 @@ pub(crate) async fn insert(uuid: Uuid, settings: &TaskSettings, by: &ChangedBy) 
 pub async fn update(id: i64, settings: TaskSettings, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
     let by = by.into();
     let settings = check::settings(settings).await?;
-    let task = db::transaction(async |_| replace(id, &settings, &by).await)
+    let replaced = db::transaction(async |_| replace(id, &settings, &by).await)
         .await
         .map_err(refused)?;
-    tell(TaskUpdated::new(&task, &by).dispatch().await);
+    replaced.tell(&by).await;
 
-    Ok(task)
+    Ok(replaced.task)
+}
+
+/// A task that got new settings.
+pub(crate) struct Replaced {
+    pub(crate) task: Task,
+    /// Whether it was switched on or off with them.
+    switched: bool,
+}
+
+impl Replaced {
+    /// Tells the application, once the change is saved.
+    pub(crate) async fn tell(&self, by: &ChangedBy) {
+        tell(TaskUpdated::new(&self.task, by).dispatch().await);
+        if self.switched {
+            tell_switched(&self.task, by).await;
+        }
+    }
 }
 
 /// Saves settings that are checked over the ones of a task. The caller opens the transaction and tells the application.
-pub(crate) async fn replace(id: i64, settings: &TaskSettings, by: &ChangedBy) -> laravel::Result<Task> {
+pub(crate) async fn replace(id: i64, settings: &TaskSettings, by: &ChangedBy) -> laravel::Result<Replaced> {
     let (arguments, slack) = sealed_values(settings)?;
     let timing = serde_json::to_value(&settings.timing)?;
     let mut task = Task::find_or_fail(id).await?;
+    let switched = task.enabled != settings.enabled;
     saving(Some(id), settings, by).dispatch().await?;
     update!(task {
         description: &settings.description,
@@ -155,7 +173,7 @@ pub(crate) async fn replace(id: i64, settings: &TaskSettings, by: &ChangedBy) ->
     })
     .await?;
 
-    Ok(task)
+    Ok(Replaced { task, switched })
 }
 
 /// Deletes a task and all its runs. A run that is still active is stopped.
@@ -240,13 +258,17 @@ async fn switch(mut task: Task, enabled: bool, by: &ChangedBy) -> Result<Task, V
     })
     .await
     .map_err(refused)?;
-    tell(if enabled {
-        TaskEnabled::new(&task, by).dispatch().await
-    } else {
-        TaskDisabled::new(&task, by).dispatch().await
-    });
+    tell_switched(&task, by).await;
 
     Ok(task)
+}
+
+async fn tell_switched(task: &Task, by: &ChangedBy) {
+    tell(if task.enabled {
+        TaskEnabled::new(task, by).dispatch().await
+    } else {
+        TaskDisabled::new(task, by).dispatch().await
+    });
 }
 
 fn saving(task_id: Option<i64>, settings: &TaskSettings, by: &ChangedBy) -> TaskSaving {
@@ -259,7 +281,7 @@ fn saving(task_id: Option<i64>, settings: &TaskSettings, by: &ChangedBy) -> Task
     }
 }
 
-/// The arguments and the Slack address, encrypted. None instead of nothing.
+/// The arguments and the Slack webhook URL, encrypted. None instead of nothing.
 fn sealed_values(settings: &TaskSettings) -> laravel::Result<(Option<String>, Option<String>)> {
     let arguments = sealed::unless_empty(&settings.arguments)?;
     let slack = settings.slack_webhook.as_ref().map(sealed::seal).transpose()?;

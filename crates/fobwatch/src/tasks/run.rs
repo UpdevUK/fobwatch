@@ -58,7 +58,7 @@ pub async fn run_now(task_id: i64, by: impl Into<ChangedBy>) -> Result<Run, Vali
     db::transaction(async |_| {
         let task = Task::find_or_fail(task_id).await?;
         let Ok(arguments) = task.arguments() else {
-            invalid!(arguments => "Its arguments can't be read, because they were saved with another key of the application. Enter them again.");
+            invalid!(arguments => "Its arguments can't be read, because they were saved with a different application key. Enter them again.");
         };
         let mut problems = InvalidInput::new();
         let command_line = check::command(&task.command, &arguments, &mut problems);

@@ -71,3 +71,30 @@ impl Panic {
         panic!("this command always panics")
     }
 }
+
+/// The examples in the README and the guide. They are compiled with the documentation tests, so that they stay right.
+#[cfg(doctest)]
+mod guide {
+    macro_rules! compile {
+        ($($page:ident $file:literal),* $(,)?) => {
+            $(#[doc = include_str!($file)] struct $page;)*
+        };
+    }
+
+    compile! {
+        Readme "../../../README.md",
+        Access "../../../docs/access.md",
+        Code "../../../docs/code.md",
+        Commands "../../../docs/commands.md",
+        Deployment "../../../docs/deployment.md",
+        FirstTask "../../../docs/first-task.md",
+        FromTotem "../../../docs/from-totem.md",
+        ImportExport "../../../docs/import-export.md",
+        Installation "../../../docs/installation.md",
+        Messages "../../../docs/messages.md",
+        Runs "../../../docs/runs.md",
+        Schedules "../../../docs/schedules.md",
+        Settings "../../../docs/settings.md",
+        Troubleshooting "../../../docs/troubleshooting.md",
+    }
+}

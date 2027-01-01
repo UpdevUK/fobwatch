@@ -80,7 +80,7 @@ async fn lists_the_next_runs(app: Application) -> laravel::Result<()> {
     app.travel(8.hours());
     app.get("/fobwatch/upcoming")
         .await
-        .assert_see("Nothing runs any more today.");
+        .assert_see("Nothing else runs today.");
 
     Ok(())
 }
@@ -173,7 +173,9 @@ async fn leaves_out_paused_tasks(app: Application) -> laravel::Result<()> {
     tasks::pause(None, "Grace").await?;
     app.get("/fobwatch/upcoming")
         .await
-        .assert_see("The tasks here are left out until somebody resumes them. Tasks in the code go on.")
+        .assert_see(
+            "Tasks from these pages are left out until somebody resumes them. Tasks scheduled in code still run.",
+        )
         .assert_view_has("list.0.hours.0.runs.0.what.name", "cache:prune")
         .assert_view_missing("list.0.hours.1");
 

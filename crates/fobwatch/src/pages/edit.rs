@@ -159,20 +159,18 @@ fn readable(task: &Task) -> (TaskSettings, Vec<String>) {
     let mut notes = Vec::new();
     let arguments = task.arguments().unwrap_or_else(|_| {
         notes.push(lang::get!(
-            "The saved arguments can't be read, because the key of the application has changed. Fill them in again."
+            "The saved arguments can't be read, because the application key has changed. Enter them again."
         ));
         Arguments::new()
     });
     let slack = task.slack_webhook().unwrap_or_else(|_| {
         notes.push(lang::get!(
-            "The saved Slack address can't be read, because the key of the application has changed. Fill it in again."
+            "The saved Slack webhook URL can't be read, because the application key has changed. Enter it again."
         ));
         None
     });
     let timing = task.timing().unwrap_or_else(|_| {
-        notes.push(lang::get!(
-            "The saved schedule can't be read. Choose again when the task runs."
-        ));
+        notes.push(lang::get!("The saved schedule can't be read. Set it again."));
         Timing::at([])
     });
 
@@ -341,7 +339,10 @@ async fn runs_next(task: &Task) -> laravel::Result<String> {
             )
         }
         Next::Paused => lang::get!("Saved. “:task” runs again when the tasks are resumed.", task = name),
-        Next::Off => lang::get!("Saved. “:task” is off, so it doesn't start by itself.", task = name),
+        Next::Off => lang::get!(
+            "Saved. “:task” is off, so it doesn't start on its schedule.",
+            task = name
+        ),
         Next::Never | Next::Unknown => lang::get!("Saved."),
     })
 }

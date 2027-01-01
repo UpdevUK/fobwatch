@@ -311,7 +311,7 @@ async fn records_why_a_command_could_not_start() {
             .update()
             .await
             .unwrap();
-        assert!(reason(id).await.contains("another key"));
+        assert!(reason(id).await.contains("a different application key"));
     })
     .await;
 }

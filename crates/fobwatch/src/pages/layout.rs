@@ -78,7 +78,7 @@ fn paused(pause: &Pause, timezone: &str) -> String {
     };
     let until = match pause.until {
         Some(until) => lang::get!(
-            "They start again by themselves on :time.",
+            "They start again automatically on :time.",
             time = moment::show(until, timezone)
         ),
         None => lang::get!("They stay paused until somebody resumes them."),
@@ -97,7 +97,7 @@ async fn silent(timezone: &str) -> laravel::Result<Option<String>> {
     let text = match seen {
         None => lang::get!("The scheduler has never run, so no task starts. A developer has to start it."),
         Some(seen) if is_silent(seen) => lang::get!(
-            "The scheduler isn't running, so no task starts. It ran last on :time. A developer has to start it again.",
+            "The scheduler isn't running, so no task starts. It last ran on :time. A developer has to start it again.",
             time = moment::show(seen, timezone)
         ),
         Some(_) => return Ok(None),

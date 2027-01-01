@@ -18,8 +18,11 @@
 {% endmacro %}
 
 {% macro tick(name, label, on, help="") %}
+{% set problem = problems[name] %}
+{% set hints = [name ~ "-help" if help, name ~ "-problem" if problem]|select|join(" ") %}
 <div class="field">
-    <label class="choice"><input type="checkbox" name="{{ name }}"{% if on %} checked{% endif %}{% if help %} aria-describedby="{{ name }}-help"{% endif %}> {{ label }}</label>
+    <label class="choice"><input type="checkbox" name="{{ name }}"{% if on %} checked{% endif %}{% if problem %} aria-invalid="true"{% endif %}{% if hints %} aria-describedby="{{ hints }}"{% endif %}> {{ label }}</label>
+    {{ said(name) }}
     {% if help %}<p class="help" id="{{ name }}-help">{{ help }}</p>{% endif %}
 </div>
 {% endmacro %}
@@ -39,7 +42,7 @@
 {% endif %}
 <div class="head"><h1>{{ title }}</h1></div>
 {% if problems %}
-<div class="notice bad" role="alert"><p>{{ __("Nothing is saved yet. Please correct what is marked below.") }}</p></div>
+<div class="notice bad" role="alert"><p>{{ __("Nothing has been saved. Please correct the fields marked below.") }}</p></div>
 {% endif %}
 {% for note in notes %}
 <div class="notice warn"><p>{{ note }}</p></div>
@@ -52,7 +55,7 @@
     <section aria-labelledby="what">
         <header>
             <h2 id="what">{{ __("What it does") }}</h2>
-            <p class="help">{{ __("The command, and what it is given each time.") }}</p>
+            <p class="help">{{ __("The command and its arguments.") }}</p>
         </header>
         <div>
         <div class="field">
@@ -76,7 +79,7 @@
         <div>
         {{ said("timing") }}
         <p class="presets" data-presets hidden>
-            <span id="presets">{{ __("Fill in:") }}</span>
+            <span id="presets">{{ __("Presets:") }}</span>
             {% for preset, label in [("daily", __("Daily")), ("weekly", __("Weekly")), ("monthly", __("Monthly")), ("quarterly", __("Quarterly")), ("yearly", __("Yearly"))] %}
             <button type="button" value="{{ preset }}">{{ label }}</button>
             {% endfor %}
@@ -105,7 +108,7 @@
             <div class="option">
                 <label class="choice"><input type="radio" name="timing[every]" value="minutes"{% if form.timing.every == "minutes" %} checked{% endif %}> {{ __("Every few minutes") }}</label>
                 <div class="detail">
-                    <select name="timing[minutes]" aria-label="{{ __("Every how many minutes") }}">
+                    <select name="timing[minutes]" aria-label="{{ __("Interval in minutes") }}">
                         {% for step in minute_steps %}
                         <option value="{{ step }}"{% if form.timing.minutes == step|string %} selected{% endif %}>{{ trans_choice(step, "every minute", "every :count minutes") }}</option>
                         {% endfor %}
@@ -114,7 +117,7 @@
                 </div>
             </div>
             <div class="option">
-                <label class="choice"><input type="radio" name="timing[every]" value="cron"{% if form.timing.every == "cron" %} checked{% endif %}> {{ __("By a cron expression") }}</label>
+                <label class="choice"><input type="radio" name="timing[every]" value="cron"{% if form.timing.every == "cron" %} checked{% endif %}> {{ __("With a cron expression") }}</label>
                 <div class="detail">
                     {{ inline("cron", __("Cron expression"), form.timing.cron, "wide") }}
                     <span class="help">{{ __("Minute, hour, day of the month, month, day of the week. If both kinds of days are set, it runs on days that match either.") }}</span>
@@ -187,7 +190,7 @@
             </select>
             {{ said("timezone") }}
         </div>
-        {{ tick("enabled", __("Start it at these times"), form.enabled, __("Without this tick, it only runs when somebody runs it.")) }}
+        {{ tick("enabled", __("Start it at these times"), form.enabled, __("If unticked, the task only runs when somebody starts it.")) }}
         </div>
     </section>
 
@@ -198,19 +201,19 @@
         </header>
         <div>
         {{ tick("prevent_overlap", __("Never run it twice at the same time"), form.prevent_overlap, __("A run that is due while the last one is still running is skipped.")) }}
-        {{ tick("every_server", __("Run it on every server"), form.every_server, __("Without this tick, one server runs it.")) }}
-        {{ text("time_limit_minutes", __("Stop it after this many minutes"), form.time_limit_minutes, __("Leave it blank for no limit."), "text", "numeric") }}
+        {{ tick("every_server", __("Run it on every server"), form.every_server, __("If unticked, one server runs it.")) }}
+        {{ text("time_limit_minutes", __("Time limit in minutes"), form.time_limit_minutes, __("Leave it blank for no limit."), "text", "numeric") }}
         </div>
     </section>
 
     <section aria-labelledby="history">
         <header>
             <h2 id="history">{{ __("History") }}</h2>
-            <p class="help">{{ __("Old runs and their output are deleted by themselves.") }}</p>
+            <p class="help">{{ __("Old runs and their output are deleted automatically.") }}</p>
         </header>
         <div>
         {{ text("keep_runs", __("How many runs to keep"), form.keep_runs, __("Leave it blank to keep all."), "text", "numeric") }}
-        {{ text("keep_days", __("For how many days to keep them"), form.keep_days, __("Leave it blank for no limit. If both are filled in, a run is deleted as soon as one of them says so."), "text", "numeric") }}
+        {{ text("keep_days", __("How many days to keep them"), form.keep_days, __("Leave it blank for no limit. If both are set, a run is deleted as soon as it exceeds either limit."), "text", "numeric") }}
         </div>
     </section>
 
@@ -234,13 +237,13 @@
         {{ text("email", __("Email address"), form.email, __("At the moment this application only writes emails to its log, so none arrive.") if only_logged.email else "", "text", "email", True) }}
         {{ text("phone", __("Phone number for a text message"), form.phone, __("At the moment this application only writes text messages to its log, so none arrive.") if only_logged.phone else __("With the country code, such as +44 7700 900123."), "text", "tel", True) }}
         <div class="field">
-            <label for="slack_webhook">{{ __("Slack address") }} <span class="help">{{ __("optional") }}</span></label>
+            <label for="slack_webhook">{{ __("Slack webhook URL") }} <span class="help">{{ __("optional") }}</span></label>
             <input id="slack_webhook" name="slack_webhook" type="password" autocomplete="new-password" aria-describedby="slack_webhook-help{% if problems.slack_webhook %} slack_webhook-problem{% endif %}"{% if problems.slack_webhook %} aria-invalid="true"{% endif %}>
             {{ said("slack_webhook") }}
             <p class="help" id="slack_webhook-help">
-                {% if slack.again %}{{ __("Type it again. For safety it isn't sent back.") }}
+                {% if slack.again %}{{ __("Enter it again. For security, it isn't sent back to this page.") }}
                 {% elif slack.saved %}{{ __("A value is saved. Leave this blank to keep it.") }}
-                {% else %}{{ __("The address of an incoming webhook, which starts with https://. Nobody can read it here once it is saved.") }}{% endif %}
+                {% else %}{{ __("The URL of an incoming webhook, which starts with https://. Nobody can read it here once it is saved.") }}{% endif %}
             </p>
             {% if slack.saved %}
             <label class="choice"><input type="checkbox" name="remove_slack_webhook"{% if form.remove_slack_webhook %} checked{% endif %}> {{ __("Remove the saved value") }}</label>

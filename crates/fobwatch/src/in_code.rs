@@ -43,7 +43,7 @@ struct Listed {
 }
 
 impl InCode {
-    /// When it runs next, on the clocks of a time zone.
+    /// When it runs next, in a time zone.
     pub(crate) fn next(&self, timezone: &str) -> String {
         if !self.runs_here() {
             return lang::get!("Not in this environment");

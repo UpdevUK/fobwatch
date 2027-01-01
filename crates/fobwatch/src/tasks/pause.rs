@@ -50,7 +50,7 @@ pub async fn pause(until: Option<Timestamp>, by: impl Into<ChangedBy>) -> Result
 
 /// Ends the pause. Returns false if there is none.
 ///
-/// Runs that were due in the meantime aren't made up for.
+/// Runs that are missed during the pause don't start later.
 ///
 /// # Errors
 ///

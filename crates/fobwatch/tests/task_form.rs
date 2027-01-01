@@ -3,14 +3,17 @@
 
 mod support;
 
+use fobwatch::events::TaskSaving;
 use fobwatch::models::{NotifyOn, Run, RunKind, RunStatus, Task};
 use fobwatch::timing::{ClockTime, Weekday};
 use fobwatch::{Arguments, TaskSettings, Timing, tasks};
 use laravel::Application;
 use laravel::db;
+use laravel::event::Event;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use laravel::validation::invalid;
 
 support::on_each_database! {
     asks_for_the_command_first
@@ -82,7 +85,7 @@ fn with(changes: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static
     fields
 }
 
-/// A task with a secret and a Slack address.
+/// A task with a secret and a Slack webhook URL.
 async fn saved() -> laravel::Result<Task> {
     let settings = TaskSettings {
         arguments: Arguments::new()
@@ -169,7 +172,7 @@ async fn creates_a_task(app: Application) -> laravel::Result<()> {
     let fields: Vec<_> = fields.into_iter().filter(|(name, _)| *name != "enabled").collect();
     app.post(NEW).form(fields).await.assert_session_has(
         "fobwatch_done",
-        "Saved. “Weekly report” is off, so it doesn't start by itself.",
+        "Saved. “Weekly report” is off, so it doesn't start on its schedule.",
     );
     let task = Task::query().filter(Task::enabled.eq(false)).sole().await?;
     assert_eq!(
@@ -196,7 +199,7 @@ async fn marks_each_mistake(app: Application) -> laravel::Result<()> {
     let page = app.post(NEW).form(fields).await;
     page.assert_unprocessable()
         .assert_view_is("fobwatch::tasks.edit")
-        .assert_see("Nothing is saved yet.")
+        .assert_see("Nothing has been saved.")
         // What somebody typed is still there, wrong or not.
         .assert_view_has("form.timing.times", "9 am")
         .assert_view_has("form.keep_runs", "all")
@@ -204,7 +207,7 @@ async fn marks_each_mistake(app: Application) -> laravel::Result<()> {
         .assert_view_has("fields.1.text", "many")
         .assert_see_html("Europe/Atlantis")
         // But not what nobody may read.
-        .assert_see("Type it again.")
+        .assert_see("Enter it again.")
         .assert_dont_see("t0ps3cret")
         .assert_dont_see("example.com/hidden");
     let problems = page.view_data("problems").unwrap();
@@ -387,7 +390,7 @@ async fn repairs_what_cannot_be_read(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_see("The saved arguments can't be read")
-        .assert_see("The saved Slack address can't be read")
+        .assert_see("The saved Slack webhook URL can't be read")
         .assert_see("The saved schedule can't be read")
         .assert_view_has("form.timing.times", "");
     app.post(&address)
@@ -482,4 +485,35 @@ async fn asks_before_it_deletes(app: Application) -> laravel::Result<()> {
     app.delete(&address).await.assert_not_found();
 
     Ok(())
+}
+
+/// The other fields show their messages the same way. A tick has no rule of its own, so only a listener refuses one.
+#[tokio::test]
+async fn shows_what_a_listener_says_about_a_tick() -> laravel::Result<()> {
+    let app = support::configure(support::sqlite())
+        .with_events(|events, _| {
+            events.listen(async |event: Event<TaskSaving>| {
+                if !event.enabled {
+                    invalid!(enabled => "The report has to stay on.");
+                }
+                Ok(())
+            });
+        })
+        .create();
+    app.command("migrate").await.assert_successful();
+
+    app.scope(async || {
+        let mut fields = filled_in();
+        fields.retain(|(name, _)| *name != "enabled");
+        app.post(NEW)
+            .form(fields)
+            .await
+            .assert_unprocessable()
+            .assert_see_html(r#"aria-describedby="enabled-help enabled-problem""#)
+            .assert_see_html(r#"<p class="problem" id="enabled-problem">The report has to stay on.</p>"#);
+        assert_eq!(Task::query().count().await?, 0);
+
+        Ok(())
+    })
+    .await
 }

@@ -5,7 +5,7 @@ use laravel::time::{Timestamp, civil};
 
 use crate::timing::{Change, Occurrence, find_zone};
 
-/// Reads a date and time such as `2026-10-08 09:00`. A time zone may follow; otherwise it is on the clocks of `zone`.
+/// Reads a date and time such as `2026-10-08 09:00`. A time zone may follow; otherwise it is in `zone`.
 pub(crate) fn read(text: &str, zone: &str) -> Result<Timestamp, &'static str> {
     const UNREADABLE: &str = "Write a date and a time, such as 2026-10-08 09:00.";
 
@@ -24,7 +24,7 @@ pub(crate) fn read(text: &str, zone: &str) -> Result<Timestamp, &'static str> {
     zone.to_timestamp(time).map_err(|_| UNREADABLE)
 }
 
-/// Writes a date and time for people, on the clocks of a time zone, which it names.
+/// Writes a date and time for people, in a time zone, which it names.
 pub(crate) fn show(moment: Timestamp, zone: &str) -> String {
     match find_zone(zone) {
         Ok(_) => format!("{} ({zone})", on_clock(moment, zone)),

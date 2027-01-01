@@ -14,7 +14,7 @@
     <thead><tr>
         <th scope="col">{{ __("Server") }}</th>
         <th scope="col">{{ __("Scheduler") }}</th>
-        <th scope="col">{{ __("Last look") }}</th>
+        <th scope="col">{{ __("Last seen") }}</th>
         <th scope="col">{{ __("Commands running now") }}</th>
     </tr></thead>
     <tbody>
@@ -22,7 +22,7 @@
         <tr>
             <th scope="row"><span class="title">{{ server.name }}</span></th>
             <td data-label="{{ __("Scheduler") }}">{{ state("failed", __("Not running")) if server.silent else state("succeeded", __("Running")) }}</td>
-            <td data-label="{{ __("Last look") }}">{{ server.seen }}</td>
+            <td data-label="{{ __("Last seen") }}">{{ server.seen }}</td>
             <td data-label="{{ __("Commands running now") }}">{{ server.running }}</td>
         </tr>
         {% endfor %}
@@ -32,15 +32,15 @@
 {% else %}
 <div class="empty">
     <h2>{{ __("No scheduler has run yet") }}</h2>
-    <p>{{ __("A developer sets the server up to run the command schedule:run every minute.") }}</p>
+    <p>{{ __("The server has to run the command schedule:run every minute. A developer can set that up.") }}</p>
 </div>
 {% endif %}
 
-<h2 class="over">{{ __("Set up in code") }}</h2>
+<h2 class="over">{{ __("Scheduled in code") }}</h2>
 {% if in_code is none %}
-<p class="notice warn">{{ __("These tasks couldn't be read. The log says why.") }}</p>
+<p class="notice warn">{{ __("These tasks couldn't be read. The log has the reason.") }}</p>
 {% elif in_code %}
-<p class="help over">{{ __("Developers write these tasks into the application. They can't be changed here, and pausing all tasks doesn't stop them.") }}</p>
+<p class="help over">{{ __("Your application schedules these tasks in its code. They can't be changed here, and pausing all tasks doesn't stop them.") }}</p>
 <table class="list">
     <thead><tr>
         <th scope="col">{{ __("Task") }}</th>

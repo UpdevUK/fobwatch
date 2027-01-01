@@ -31,14 +31,14 @@
             <div><dt>{{ __("Next runs") }}</dt><dd>{% for time in next %}{{ time }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>
             <div><dt>{{ __("Average time") }}</dt><dd>{{ average or __("None yet") }}</dd></div>
             <div><dt>{{ __("Time limit") }}</dt><dd>{{ trans_choice(task.time_limit_minutes, ":count minute", ":count minutes") if task.time_limit_minutes else __("None") }}</dd></div>
-            <div><dt>{{ __("Still running") }}</dt><dd>{{ __("The next run is skipped") if task.prevent_overlap else __("The next run starts beside it") }}</dd></div>
+            <div><dt>{{ __("Still running") }}</dt><dd>{{ __("The next run is skipped") if task.prevent_overlap else __("The next run starts alongside it") }}</dd></div>
             <div><dt>{{ __("Runs on") }}</dt><dd>{{ __("Every server") if task.every_server else __("One server") }}</dd></div>
-            <div><dt>{{ __("Messages") }}</dt><dd>{{ told or __("Nobody gets one") }}</dd></div>
+            <div><dt>{{ __("Messages") }}</dt><dd>{{ told or __("None") }}</dd></div>
             <div><dt>{{ __("History kept") }}</dt><dd>
                 {%- if task.keep_runs %}{{ trans_choice(task.keep_runs, "The last run", "The last :count runs") }}{% endif %}
                 {%- if task.keep_runs and task.keep_days %}, {% endif %}
                 {%- if task.keep_days %}{{ trans_choice(task.keep_days, "for one day", "for :count days") }}{% endif %}
-                {%- if not task.keep_runs and not task.keep_days %}{{ __("All of it") }}{% endif -%}
+                {%- if not task.keep_runs and not task.keep_days %}{{ __("All runs") }}{% endif -%}
             </dd></div>
             <div><dt>{{ __("Created") }}</dt><dd>{{ created }}</dd></div>
             <div><dt>{{ __("Edited") }}</dt><dd>{{ updated }}</dd></div>
@@ -47,7 +47,7 @@
     <div class="main">
         {% if times %}
         <figure class="chart box">
-            <figcaption><strong>{{ __("Run times") }}</strong> <span class="help">{{ __("Longest that worked: :time", time=times.longest) }}</span></figcaption>
+            <figcaption><strong>{{ __("Run times") }}</strong> <span class="help">{{ __("Longest successful run: :time", time=times.longest) }}</span></figcaption>
             <div class="bars" aria-hidden="true">
                 {%- for _ in range(times.missing) %}<span class="bar none"></span>{% endfor %}
                 {%- for bar in times.bars %}<a class="bar {{ bar.status }} h{{ bar.height }}{% if bar.over %} over{% endif %}" href="{{ route("fobwatch::pages::runs::show", bar.id) }}" tabindex="-1" data-tip="{{ bar.about }}"></a>{% endfor -%}

@@ -116,7 +116,7 @@ task_events! {
 /// Somebody paused all tasks, or changed until when they are paused.
 #[derive(Debug, Clone, Event, Queueable)]
 pub struct TasksPaused {
-    /// When they go on by themselves. None if somebody has to resume them.
+    /// When the pause ends on its own. None if somebody has to resume the tasks.
     pub until: Option<Timestamp>,
     /// Who did it.
     pub by: ChangedBy,
