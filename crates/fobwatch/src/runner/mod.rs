@@ -16,7 +16,7 @@ use self::child::{Child, Ending};
 use self::record::Claim;
 use self::tail::Tail;
 use crate::commands::{Arguments, Catalogue};
-use crate::events::{RunFinished, RunStarted};
+use crate::events::{RunFinished, RunStarted, tell};
 use crate::models::{Run, RunStatus};
 use crate::{FobwatchConfig, sealed};
 
@@ -220,12 +220,5 @@ async fn save_output_until(over: &Notify, run_id: i64, tail: &Mutex<Tail>) {
             Ok(()) => saved = seen,
             Err(error) => laravel::report(error),
         }
-    }
-}
-
-/// A listener that fails doesn't change what happened.
-fn tell(listeners: laravel::Result<()>) {
-    if let Err(error) = listeners {
-        laravel::report(error);
     }
 }

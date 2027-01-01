@@ -12,7 +12,7 @@ pub struct Pause {
     pub until: Option<Timestamp>,
     /// When somebody ended it.
     pub resumed_at: Option<Timestamp>,
-    /// The key of the user who began it.
+    /// The key of the user who began it, or who changed last how long it lasts.
     pub paused_by_id: Option<String>,
     /// The name that this user had then.
     pub paused_by_name: Option<String>,
