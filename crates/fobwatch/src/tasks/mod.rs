@@ -1,0 +1,263 @@
+//! Creates and changes tasks from code.
+//!
+//! The pages use the same functions, so the same rules hold everywhere.
+//!
+//! ```no_run
+//! use fobwatch::{Arguments, TaskSettings, Timing, tasks};
+//!
+//! # async fn example() -> laravel::Result<()> {
+//! let settings = TaskSettings {
+//!     arguments: Arguments::new().with("days", 7),
+//!     timezone: "Europe/London".into(),
+//!     email: Some("sales@example.com".into()),
+//!     ..TaskSettings::new("Weekly sales report", "reports:sales", Timing::cron("0 8 * * MON"))
+//! };
+//! let task = tasks::create(settings, "setup").await?;
+//!
+//! let mut settings = task.settings()?;
+//! settings.keep_runs = Some(20);
+//! tasks::update(task.id, settings, "setup").await?;
+//! # Ok(())
+//! # }
+//! ```
+
+mod check;
+mod settings;
+
+use laravel::db;
+use laravel::model::{create, update};
+use laravel::validation::{InvalidInput, ValidationError};
+
+pub use self::settings::TaskSettings;
+use crate::ChangedBy;
+use crate::events::{TaskCreated, TaskDeleted, TaskDeleting, TaskDisabled, TaskEnabled, TaskSaving, TaskUpdated};
+use crate::models::Task;
+use crate::sealed;
+
+/// Creates a task.
+///
+/// # Errors
+///
+/// [`ValidationError::Invalid`] says for each field what is wrong with it, under the names of the fields of
+/// [`TaskSettings`]; an argument is `arguments.` and its name. [`ValidationError::Failed`] holds anything else, such as
+/// a database that can't be reached.
+pub async fn create(settings: TaskSettings, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
+    let by = by.into();
+    let settings = check::settings(settings).await?;
+    let (arguments, slack) = sealed_values(&settings)?;
+    let timing = timing_value(&settings)?;
+
+    let task = db::transaction(async |_| {
+        saving(None, &settings, &by).dispatch().await?;
+
+        create!(Task {
+            uuid: laravel::str::uuid7(),
+            description: &settings.description,
+            command: &settings.command,
+            sealed_arguments: arguments,
+            stored_timing: timing,
+            timezone: &settings.timezone,
+            enabled: settings.enabled,
+            prevent_overlap: settings.prevent_overlap,
+            every_server: settings.every_server,
+            time_limit_minutes: check::column(settings.time_limit_minutes),
+            keep_runs: check::column(settings.keep_runs),
+            keep_days: check::column(settings.keep_days),
+            notify_on: settings.notify_on,
+            email: &settings.email,
+            phone: &settings.phone,
+            sealed_slack_webhook: slack,
+            created_by_id: by.id(),
+            created_by_name: by.name(),
+            updated_by_id: by.id(),
+            updated_by_name: by.name(),
+        })
+        .await
+    })
+    .await
+    .map_err(refused)?;
+    tell(TaskCreated::new(&task, &by).dispatch().await);
+
+    Ok(task)
+}
+
+/// Replaces all settings of a task. Start from [`Task::settings`] to change only some.
+///
+/// # Errors
+///
+/// As [`create()`], and fails with a 404 if there is no such task.
+pub async fn update(id: i64, settings: TaskSettings, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
+    let by = by.into();
+    let settings = check::settings(settings).await?;
+    let (arguments, slack) = sealed_values(&settings)?;
+    let timing = timing_value(&settings)?;
+
+    let task = db::transaction(async |_| {
+        let mut task = Task::find_or_fail(id).await?;
+        saving(Some(id), &settings, &by).dispatch().await?;
+        update!(task {
+            description: &settings.description,
+            command: &settings.command,
+            sealed_arguments: arguments,
+            stored_timing: timing,
+            timezone: &settings.timezone,
+            enabled: settings.enabled,
+            prevent_overlap: settings.prevent_overlap,
+            every_server: settings.every_server,
+            time_limit_minutes: check::column(settings.time_limit_minutes),
+            keep_runs: check::column(settings.keep_runs),
+            keep_days: check::column(settings.keep_days),
+            notify_on: settings.notify_on,
+            email: &settings.email,
+            phone: &settings.phone,
+            sealed_slack_webhook: slack,
+            updated_by_id: by.id(),
+            updated_by_name: by.name(),
+        })
+        .await?;
+
+        Ok(task)
+    })
+    .await
+    .map_err(refused)?;
+    tell(TaskUpdated::new(&task, &by).dispatch().await);
+
+    Ok(task)
+}
+
+/// Deletes a task and all its runs. A run that is still active is stopped.
+///
+/// # Errors
+///
+/// Fails with a 404 if there is no such task, and if a listener of [`TaskDeleting`] or the database refuses.
+pub async fn delete(id: i64, by: impl Into<ChangedBy>) -> Result<(), ValidationError> {
+    let by = by.into();
+    let deleted = db::transaction(async |_| {
+        let task = Task::find_or_fail(id).await?;
+        TaskDeleting {
+            task_id: id,
+            description: task.description.clone(),
+            command: task.command.clone(),
+            by: by.clone(),
+        }
+        .dispatch()
+        .await?;
+        let deleted = TaskDeleted::new(&task, &by);
+        task.delete().await?;
+
+        Ok(deleted)
+    })
+    .await
+    .map_err(refused)?;
+    tell(deleted.dispatch().await);
+
+    Ok(())
+}
+
+/// Lets a task run when it is due.
+///
+/// # Errors
+///
+/// As [`update()`]. The settings are checked again, because the command may have changed since.
+pub async fn enable(id: i64, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
+    let by = by.into();
+    let task = Task::find_or_fail(id).await.map_err(ValidationError::Failed)?;
+    let mut settings = task.settings().map_err(ValidationError::Failed)?;
+    settings.enabled = true;
+    check::settings(settings).await?;
+
+    switch(task, true, &by).await
+}
+
+/// Keeps a task from running when it is due. A run that is active goes on.
+///
+/// # Errors
+///
+/// Fails with a 404 if there is no such task, and if a listener of [`TaskSaving`] or the database refuses.
+pub async fn disable(id: i64, by: impl Into<ChangedBy>) -> Result<Task, ValidationError> {
+    // Whatever is wrong with the task, it must be possible to switch it off.
+    let task = Task::find_or_fail(id).await.map_err(ValidationError::Failed)?;
+
+    switch(task, false, &by.into()).await
+}
+
+async fn switch(mut task: Task, enabled: bool, by: &ChangedBy) -> Result<Task, ValidationError> {
+    if task.enabled == enabled {
+        return Ok(task);
+    }
+
+    let task = db::transaction(async |_| {
+        TaskSaving {
+            task_id: Some(task.id),
+            description: task.description.clone(),
+            command: task.command.clone(),
+            enabled,
+            by: by.clone(),
+        }
+        .dispatch()
+        .await?;
+        update!(task {
+            enabled: enabled,
+            updated_by_id: by.id(),
+            updated_by_name: by.name(),
+        })
+        .await?;
+
+        Ok(task)
+    })
+    .await
+    .map_err(refused)?;
+    tell(if enabled {
+        TaskEnabled::new(&task, by).dispatch().await
+    } else {
+        TaskDisabled::new(&task, by).dispatch().await
+    });
+
+    Ok(task)
+}
+
+fn saving(task_id: Option<i64>, settings: &TaskSettings, by: &ChangedBy) -> TaskSaving {
+    TaskSaving {
+        task_id,
+        description: settings.description.clone(),
+        command: settings.command.clone(),
+        enabled: settings.enabled,
+        by: by.clone(),
+    }
+}
+
+/// The arguments and the Slack address, encrypted. None instead of nothing.
+fn sealed_values(settings: &TaskSettings) -> Result<(Option<String>, Option<String>), ValidationError> {
+    let arguments = Some(&settings.arguments)
+        .filter(|arguments| !arguments.is_empty())
+        .map(sealed::seal)
+        .transpose()
+        .map_err(ValidationError::Failed)?;
+    let slack = settings
+        .slack_webhook
+        .as_ref()
+        .map(sealed::seal)
+        .transpose()
+        .map_err(ValidationError::Failed)?;
+
+    Ok((arguments, slack))
+}
+
+fn timing_value(settings: &TaskSettings) -> Result<serde_json::Value, ValidationError> {
+    serde_json::to_value(&settings.timing).map_err(|error| ValidationError::Failed(error.into()))
+}
+
+/// Finds the messages for the fields in what a listener returned.
+fn refused(error: laravel::Error) -> ValidationError {
+    match error.downcast_ref::<InvalidInput>() {
+        Some(messages) => ValidationError::Invalid(messages.clone()),
+        None => ValidationError::Failed(error),
+    }
+}
+
+/// The change is saved by now. A listener that fails can't undo it, so its error is only reported.
+fn tell(listeners: laravel::Result<()>) {
+    if let Err(error) = listeners {
+        laravel::report(error);
+    }
+}

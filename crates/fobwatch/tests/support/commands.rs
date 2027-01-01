@@ -1,0 +1,45 @@
+//! Commands of an application that uses Fobwatch.
+
+use laravel::console::{Commands, Console, clap};
+
+/// Send the sales report
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:report")]
+pub struct Report {
+    /// Who receives it
+    recipient: String,
+    /// How many days to cover
+    #[arg(long, default_value_t = 7)]
+    days: u32,
+    /// Only pretend
+    #[arg(long)]
+    dry_run: bool,
+    /// The key of the sales system
+    #[arg(long)]
+    api_token: Option<String>,
+}
+
+#[laravel::console::command]
+impl Report {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        console.line(format!("{self:?}"));
+        Ok(())
+    }
+}
+
+/// Clear old files
+#[derive(Debug, clap::Parser)]
+#[command(name = "demo:clear")]
+pub struct Clear {}
+
+#[laravel::console::command]
+impl Clear {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        console.line("Cleared.");
+        Ok(())
+    }
+}
+
+pub fn add(commands: &mut Commands) {
+    commands.add::<Report>().add::<Clear>();
+}
