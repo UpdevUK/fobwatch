@@ -1,8 +1,9 @@
 //! Dates and times as people write and read them.
 
+use laravel::lang;
 use laravel::time::{Timestamp, civil};
 
-use crate::timing::find_zone;
+use crate::timing::{Change, Occurrence, find_zone};
 
 /// Reads a date and time such as `2026-10-08 09:00`. A time zone may follow; otherwise it is on the clocks of `zone`.
 pub(crate) fn read(text: &str, zone: &str) -> Result<Timestamp, &'static str> {
@@ -23,12 +24,44 @@ pub(crate) fn read(text: &str, zone: &str) -> Result<Timestamp, &'static str> {
     zone.to_timestamp(time).map_err(|_| UNREADABLE)
 }
 
-/// Writes a date and time for people, on the clocks of a time zone.
+/// Writes a date and time for people, on the clocks of a time zone, which it names.
 pub(crate) fn show(moment: Timestamp, zone: &str) -> String {
-    // A stored name can be unknown to a newer version. UTC is always right.
-    let (zone, name) = find_zone(zone).map_or((laravel::time::tz::TimeZone::UTC, "UTC"), |found| (found, zone));
+    match find_zone(zone) {
+        Ok(_) => format!("{} ({zone})", on_clock(moment, zone)),
+        Err(_) => format!("{} (UTC)", on_clock(moment, zone)),
+    }
+}
 
-    format!("{} ({name})", zone.to_datetime(moment).strftime("%-d %b %Y, %H:%M"))
+/// The same without the name of the zone, for places that already say it.
+pub(crate) fn on_clock(moment: Timestamp, zone: &str) -> String {
+    // A stored name can be unknown to a newer version. UTC is always right.
+    let zone = find_zone(zone).unwrap_or(laravel::time::tz::TimeZone::UTC);
+
+    zone.to_datetime(moment).strftime("%-d %b %Y, %H:%M").to_string()
+}
+
+/// When a run starts. On a day when the clocks change, it says what they did to it.
+pub(crate) fn of_run(run: &Occurrence, zone: &str) -> String {
+    let time = on_clock(run.at, zone);
+    let Some(change) = run.change else {
+        return time;
+    };
+    // The time alone could mean two moments.
+    let clock = find_zone(zone).unwrap_or(laravel::time::tz::TimeZone::UTC);
+    let offset = clock.to_offset(run.at);
+    match change {
+        Change::MovedFrom(planned) => lang::get!(
+            ":time (UTC:offset), moved from :planned because the clocks change",
+            time = time,
+            offset = offset,
+            planned = planned.strftime("%H:%M")
+        ),
+        Change::SecondTime => lang::get!(
+            ":time (UTC:offset), for the second time because the clocks change",
+            time = time,
+            offset = offset
+        ),
+    }
 }
 
 #[cfg(test)]

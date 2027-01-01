@@ -1,0 +1,103 @@
+{% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import badge, pages %}
+
+{% block title %}{{ __("Tasks") }}{% endblock %}
+
+{% block content %}
+<div class="head">
+    <h1>{{ __("Tasks") }}</h1>
+    {% if total and not layout.paused %}
+    <div class="actions">
+        <a class="button" href="{{ route("fobwatch::pages::pause::show") }}">{{ __("Pause all tasks") }}</a>
+    </div>
+    {% endif %}
+</div>
+
+{% if total %}
+<form class="filter" method="get" action="{{ route("fobwatch::pages::tasks::index") }}" role="search" data-search="results">
+    <label>
+        <span>{{ __("Search") }}</span>
+        <input type="search" name="q" value="{{ q }}" placeholder="{{ __("Description or command") }}" autocomplete="off">
+    </label>
+    <label>
+        <span>{{ __("Show") }}</span>
+        <select name="show">
+            {% for value, label in [("", __("All tasks")), ("on", __("Tasks that are on")), ("off", __("Tasks that are off"))] %}
+            <option value="{{ value }}"{% if show == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    <button>{{ __("Search") }}</button>
+</form>
+<p class="unseen" role="status" data-announce></p>
+
+<div id="results">
+{% block results %}
+{% if list.data %}
+<table class="list">
+    <caption data-found>{{ trans_choice(list.total, ":count task", ":count tasks") }}</caption>
+    <thead>
+        <tr>
+            {% for column, label in [
+                ("description", __("Task")),
+                ("last", __("Last run")),
+                ("next", __("Next run")),
+                ("average", __("Average")),
+            ] %}
+            <th scope="col"{% if columns[column].sorted %} aria-sort="{{ columns[column].sorted }}"{% endif %}><a href="{{ columns[column].url }}">{{ label }}</a></th>
+            {% endfor %}
+            <th scope="col">{{ __("On") }}</th>
+            <th scope="col"><span class="unseen">{{ __("Run it") }}</span></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for task in list.data %}
+        <tr{% if not task.enabled %} class="off"{% endif %}>
+            <th scope="row">
+                <span class="title">{{ task.description }}</span>
+                <span class="help">{{ task.schedule }}{% if task.timezone %} ({{ task.timezone }}){% endif %}</span>
+                <code>{{ task.command_line }}</code>
+            </th>
+            <td data-label="{{ __("Last run") }}">
+                {% if task.last %}
+                {{ badge(task.last.status, task.last.label) }}
+                <span class="help">{{ task.last.time }}</span>
+                {% else %}
+                <span class="help">{{ __("Never") }}</span>
+                {% endif %}
+                {% if task.skipped %}
+                <span class="help">{{ task.skipped }}</span>
+                {% endif %}
+            </td>
+            <td data-label="{{ __("Next run") }}">{{ task.next }}</td>
+            <td data-label="{{ __("Average") }}">{% if task.average %}{{ task.average }}{% else %}<span class="help">{{ __("None yet") }}</span>{% endif %}</td>
+            <td data-label="{{ __("On") }}">
+                <form method="post" action="{{ route("fobwatch::pages::tasks::disable" if task.enabled else "fobwatch::pages::tasks::enable", task.id) }}">
+                    {{ csrf_field() }}
+                    <button class="switch" role="switch" aria-checked="{{ "true" if task.enabled else "false" }}" aria-label="{{ task.description }}"><span aria-hidden="true">{{ __("On") if task.enabled else __("Off") }}</span></button>
+                </form>
+            </td>
+            <td>
+                <form method="post" action="{{ route("fobwatch::pages::tasks::run", task.id) }}">
+                    {{ csrf_field() }}
+                    <button aria-label="{{ __("Run :task now", task=task.description) }}">{{ __("Run now") }}</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{{ pages(list) }}
+{% else %}
+<p class="empty" data-found>{{ __("No task matches.") }}</p>
+{% endif %}
+{% endblock %}
+</div>
+{% else %}
+<div class="empty">
+    <h2>{{ __("There are no tasks yet") }}</h2>
+    <p>{{ __("A task runs a command of this application at the times that you choose.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{# Pieces that several pages use. #}
+
+{% macro hidden_method(method) -%}
+<input type="hidden" name="_method" value="{{ method }}">
+{%- endmacro %}
+
+{# How a run went. The words say it too, for people who don't see the colours. #}
+{% macro badge(status, label) -%}
+<span class="badge {{ status }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro pages(list) %}
+{% if list.last_page > 1 %}
+<nav class="pages" aria-label="{{ __("Pages of the list") }}">
+    {% if list.prev_page_url %}<a href="{{ list.prev_page_url }}" rel="prev">{{ __("Previous") }}</a>{% endif %}
+    <span>{{ __("Page :page of :last", page=list.current_page, last=list.last_page) }}</span>
+    {% if list.next_page_url %}<a href="{{ list.next_page_url }}" rel="next">{{ __("Next") }}</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

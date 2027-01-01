@@ -1,0 +1,68 @@
+{% from "fobwatch::parts" import hidden_method %}
+{% set nonce = csp_nonce() %}
+<!doctype html>
+<html lang="{{ layout.language }}" data-theme="{{ layout.theme }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{% block title %}{% endblock %} · Fobwatch</title>
+    <link rel="icon" href="{{ vendor_asset("fobwatch", "icon.svg") }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ vendor_asset("fobwatch", "fobwatch.css") }}"{% if nonce %} nonce="{{ nonce }}"{% endif %}>
+    <script src="{{ vendor_asset("fobwatch", "fobwatch.js") }}" defer{% if nonce %} nonce="{{ nonce }}"{% endif %}></script>
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <a class="skip" href="#content">{{ __("Skip to the content") }}</a>
+    <header class="top">
+        <a class="name" href="{{ route("fobwatch::pages::tasks::index") }}">
+            <img src="{{ vendor_asset("fobwatch", "icon.svg") }}" alt="" width="28" height="28">
+            Fobwatch
+        </a>
+        <nav aria-label="{{ __("Pages") }}">
+            {% for section, handler, label in [
+                ("tasks", "fobwatch::pages::tasks::index", __("Tasks")),
+            ] %}
+            <a href="{{ route(handler) }}"{% if layout.section == section %} aria-current="page"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+    </header>
+
+    {% if layout.silent %}
+    <div class="notice bad" role="alert"><p>{{ layout.silent }}</p></div>
+    {% endif %}
+    {% if layout.paused %}
+    <div class="notice warn">
+        <p>{{ layout.paused }}</p>
+        <form method="post" action="{{ route("fobwatch::pages::pause::destroy") }}">
+            {{ csrf_field() }}
+            {{ hidden_method("DELETE") }}
+            <button>{{ __("Resume the tasks") }}</button>
+        </form>
+    </div>
+    {% endif %}
+
+    <main id="content" tabindex="-1">
+        {% if session("fobwatch_problem") %}
+        <div class="notice bad" role="alert"><p>{{ session("fobwatch_problem") }}</p></div>
+        {% endif %}
+        {% if session("fobwatch_done") %}
+        <div class="notice good" role="status"><p>{{ session("fobwatch_done") }}</p></div>
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer>
+        <p>{{ __("Times are on the clocks of :zone unless another time zone is named.", zone=layout.timezone) }}</p>
+        <form class="themes" method="post" action="{{ route("fobwatch::pages::theme::store") }}">
+            {{ csrf_field() }}
+            <span id="colours">{{ __("Colours") }}</span>
+            <div role="group" aria-labelledby="colours">
+                {% for theme, label in [("light", __("Light")), ("dark", __("Dark")), ("browser", __("Like the browser"))] %}
+                <button name="theme" value="{{ theme }}" aria-pressed="{{ "true" if layout.theme == theme else "false" }}">{{ label }}</button>
+                {% endfor %}
+            </div>
+        </form>
+    </footer>
+</body>
+</html>
