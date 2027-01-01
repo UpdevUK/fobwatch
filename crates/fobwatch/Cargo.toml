@@ -57,6 +57,10 @@ name = "tables"
 required-features = ["database-sqlite"]
 
 [[test]]
+name = "task_form"
+required-features = ["database-sqlite"]
+
+[[test]]
 name = "task_list"
 required-features = ["database-sqlite"]
 

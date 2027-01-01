@@ -1,0 +1,20 @@
+{% extends "fobwatch::layout" %}
+{% from "fobwatch::parts" import hidden_method %}
+{% block title %}{{ __("Delete “:task”?", task=task.description) }}{% endblock %}
+{% block content %}
+<h1>{{ __("Delete “:task”?", task=task.description) }}</h1>
+<div class="stack">
+    {% if runs %}
+    <p>{{ trans_choice(runs, "Its history goes too: 1 run with its output.", "Its history goes too: :count runs with their output.") }} {{ __("If it is running at the moment, it is stopped.") }}</p>
+    {% else %}
+    <p>{{ __("It has never run.") }}</p>
+    {% endif %}
+    <p>{{ __("This can't be undone. To keep the task and its history, switch it off instead.") }}</p>
+    <form class="actions" method="post" action="{{ route("fobwatch::pages::edit::destroy", task.id) }}">
+        {{ csrf_field() }}
+        {{ hidden_method("DELETE") }}
+        <button class="danger">{{ __("Delete it") }}</button>
+        <a class="button" href="{{ route("fobwatch::pages::edit::edit", task.id) }}">{{ __("Cancel") }}</a>
+    </form>
+</div>
+{% endblock %}

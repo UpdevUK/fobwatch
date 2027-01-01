@@ -158,19 +158,24 @@ async fn start(task: i64, by: ChangedBy) -> Result<String, ValidationError> {
         .map_err(ValidationError::Failed)?
         .description;
 
-    Ok(lang::get!(":task starts in a moment.", task = description))
+    Ok(lang::get!("“:task” starts in a moment.", task = description))
 }
 
 pub async fn enable(Params(task): Params<i64>, request: Request) -> laravel::Result<Redirect> {
     let result = tasks::enable(task, sender(&request)).await;
 
-    back_with(result.map(|task| lang::get!(":task is on.", task = task.description)))
+    back_with(result.map(|task| lang::get!("“:task” is on.", task = task.description)))
 }
 
 pub async fn disable(Params(task): Params<i64>, request: Request) -> laravel::Result<Redirect> {
     let result = tasks::disable(task, sender(&request)).await;
 
-    back_with(result.map(|task| lang::get!(":task is off. It no longer starts by itself.", task = task.description)))
+    back_with(result.map(|task| {
+        lang::get!(
+            "“:task” is off. It no longer starts by itself.",
+            task = task.description
+        )
+    }))
 }
 
 impl Filter {

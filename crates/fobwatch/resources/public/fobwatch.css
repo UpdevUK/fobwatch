@@ -61,7 +61,8 @@ input:not([type=checkbox], [type=radio]), select, textarea { font: inherit; colo
 .problem { color: var(--bad); }
 fieldset { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
 legend { font-weight: 600; padding: 0; margin-bottom: .35rem; }
-.choice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 2.25rem; }
+.choice { display: flex; align-items: center; gap: .5rem; min-height: 2.25rem; }
+div.choice { flex-wrap: wrap; }
 .stack { max-width: 42rem; }
 
 .head h1 { margin: 0; }
@@ -87,6 +88,8 @@ thead a:hover { text-decoration: underline; }
 .title { font-weight: 600; }
 .list .title, .list .help, .list code { display: block; overflow-wrap: anywhere; }
 .list code { color: var(--soft); }
+a.title { color: inherit; text-decoration: none; }
+a.title:hover { text-decoration: underline; }
 tr.off .title { color: var(--soft); }
 
 .badge { display: inline-block; font-size: .8125rem; font-weight: 600; line-height: 1.4; padding: .1rem .55rem; border-radius: 1rem; white-space: nowrap; background: var(--page); color: var(--soft); }
@@ -110,6 +113,40 @@ footer p { margin: 0; }
 .themes button { font-size: .8125rem; padding: .2rem .6rem; background: transparent; color: var(--soft); border-color: transparent; }
 .themes button[aria-pressed=true] { border-color: var(--edge); color: var(--text); }
 
+.after { margin-top: 1.5rem; }
+.commands { list-style: none; margin: 0; padding: 0; background: var(--paper); border-radius: .6rem; }
+.commands li { display: grid; grid-template-columns: minmax(12rem, 1fr) 2fr; gap: .25rem 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+.commands li:last-child { border-bottom: 0; }
+
+.form section { background: var(--paper); border-radius: .6rem; padding: 1.25rem; margin-bottom: 1rem; }
+.form section > :last-child { margin-bottom: 0; }
+.form .actions { margin-top: 1.5rem; }
+.away { margin-inline-start: auto; }
+.field { max-width: 38rem; margin-bottom: 1.1rem; }
+.field > label:not(.choice), .label { display: block; font-weight: 600; margin-bottom: .2rem; }
+.field > input:not([type=checkbox]), .field > textarea, .field > select { display: block; width: 100%; }
+.field > [inputmode=numeric] { width: 9rem !important; }
+.field p { margin: .25rem 0 0; }
+.field div.help p { margin-top: .1rem; }
+.field .choice + .help { margin-top: -.35rem; padding-inline-start: 1.6rem; }
+.command { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; }
+.options { max-width: 52rem; }
+.option { display: grid; grid-template-columns: 15rem 1fr; gap: 0 1rem; }
+.detail { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; padding-block: .1rem; }
+.detail .problem { flex-basis: 100%; margin: 0 0 .25rem; }
+.detail input:not([type=checkbox], [type=time], .wide) { width: 8rem; }
+.detail .wide { width: 15rem; }
+.ticks { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+details { margin-bottom: 1rem; }
+summary { cursor: pointer; font-weight: 600; margin-bottom: .35rem; }
+.presets button { font-size: .875rem; padding: .2rem .65rem; }
+.preview:not(:empty) { border-inline-start: 3px solid var(--main); padding-inline-start: 1rem; }
+.preview p, .preview ul { margin: 0 0 .35rem; }
+.preview ul { padding-inline-start: 1.2rem; }
+/* The fields of a choice show once it is taken. A browser that doesn't know :has() shows all of them. */
+.option:not(:has(> .choice > input:checked)) > .detail:not(:has(.problem)) { display: none; }
+[data-timing]:has([value=cron]:checked) .not-cron { display: none; }
+
 /* On a narrow screen each line of a list becomes a card. */
 @media (max-width: 48rem) {
     .list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -121,6 +158,8 @@ footer p { margin: 0; }
     .list td[data-label] { display: grid; grid-template-columns: 7rem 1fr; }
     .list td[data-label]::before { content: attr(data-label); color: var(--soft); font-size: .875rem; grid-row: span 3; }
     .list td[data-label] > * { grid-column: 2; justify-self: start; }
+    .option, .commands li { grid-template-columns: 1fr; }
+    .option > .detail { padding-inline-start: 1.6rem; }
     .filter, .filter label, .filter [type=search] { width: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {

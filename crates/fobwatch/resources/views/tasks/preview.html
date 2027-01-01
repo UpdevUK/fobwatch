@@ -1,0 +1,9 @@
+{% if problem %}
+<p class="help">{{ __(problem) }}</p>
+{% elif runs %}
+<p><strong>{{ schedule }}</strong> ({{ zone }})</p>
+<p>{{ __("It would run next on:") }}</p>
+<ul>{% for run in runs %}<li>{{ run }}</li>{% endfor %}</ul>
+{% else %}
+<p class="help">{{ __("With these settings it wouldn't run in the next four years.") }}</p>
+{% endif %}

@@ -94,11 +94,21 @@ impl Task {
     ///
     /// Fails if the arguments or the Slack address were encrypted with a key that the application no longer has.
     pub fn settings(&self) -> laravel::Result<TaskSettings> {
-        Ok(TaskSettings {
+        Ok(self.settings_with(self.arguments()?, self.timing()?, self.slack_webhook()?))
+    }
+
+    /// Its settings, with these in place of the ones that can be unreadable.
+    pub(crate) fn settings_with(
+        &self,
+        arguments: Arguments,
+        timing: Timing,
+        slack_webhook: Option<String>,
+    ) -> TaskSettings {
+        TaskSettings {
             description: self.description.clone(),
             command: self.command.clone(),
-            arguments: self.arguments()?,
-            timing: self.timing()?,
+            arguments,
+            timing,
             timezone: self.timezone.clone(),
             enabled: self.enabled,
             prevent_overlap: self.prevent_overlap,
@@ -109,8 +119,8 @@ impl Task {
             notify_on: self.notify_on,
             email: self.email.clone(),
             phone: self.phone.clone(),
-            slack_webhook: self.slack_webhook()?,
-        })
+            slack_webhook,
+        }
     }
 
     /// Opens the arguments.

@@ -1,0 +1,485 @@
+//! Creating, changing and deleting a task on the pages.
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a failed unwrap fails the test")]
+
+mod support;
+
+use fobwatch::models::{NotifyOn, Run, RunKind, RunStatus, Task};
+use fobwatch::timing::{ClockTime, Weekday};
+use fobwatch::{Arguments, TaskSettings, Timing, tasks};
+use laravel::Application;
+use laravel::db;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+
+support::on_each_database! {
+    asks_for_the_command_first
+    shows_the_fields_of_the_command
+    creates_a_task
+    marks_each_mistake
+    never_shows_a_secret
+    keeps_replaces_and_removes_a_secret
+    shows_what_is_saved
+    changes_a_task
+    gives_a_task_another_command
+    repairs_what_cannot_be_read
+    keeps_a_task_whose_command_is_gone
+    shows_the_next_runs_while_filling_in
+    says_that_messages_only_reach_the_log
+    asks_before_it_deletes
+}
+
+const NEW: &str = "/fobwatch/tasks/new";
+
+fn time(text: &str) -> ClockTime {
+    text.parse().unwrap()
+}
+
+fn now() -> Timestamp {
+    "2026-07-09T08:30:20Z".parse().unwrap()
+}
+
+/// What a browser sends for a task that is filled in correctly.
+fn filled_in() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("command", "demo:report"),
+        ("description", "Weekly report"),
+        ("arguments[values][recipient]", "Ada"),
+        ("arguments[values][days]", ""),
+        ("arguments[values][api_token]", ""),
+        ("timing[every]", "day"),
+        ("timing[times]", "8:30, 17:00"),
+        ("timing[hour_at]", "0"),
+        ("timing[minutes]", "5"),
+        ("timing[cron]", ""),
+        ("timing[days]", "week"),
+        ("timing[weekdays][]", "monday"),
+        ("timing[weekdays][]", "friday"),
+        ("timing[month_days]", ""),
+        ("timing[window]", "all"),
+        ("timing[start]", ""),
+        ("timing[end]", ""),
+        ("timezone", "Europe/London"),
+        ("enabled", "on"),
+        ("time_limit_minutes", "60"),
+        ("keep_runs", "100"),
+        ("keep_days", ""),
+        ("notify_on", "failure"),
+        ("email", "ada@example.com"),
+        ("phone", ""),
+        ("slack_webhook", ""),
+    ]
+}
+
+/// The same, with other values. A field that isn't there yet is added.
+fn with(changes: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    let mut fields = filled_in();
+    for (name, value) in changes {
+        fields.retain(|(field, _)| field != name);
+        fields.push((name, value));
+    }
+
+    fields
+}
+
+/// A task with a secret and a Slack address.
+async fn saved() -> laravel::Result<Task> {
+    let settings = TaskSettings {
+        arguments: Arguments::new()
+            .with("recipient", "Ada")
+            .with("days", 3)
+            .with("api_token", "t0ps3cret"),
+        timezone: "Europe/London".into(),
+        prevent_overlap: true,
+        keep_days: Some(30),
+        slack_webhook: Some("https://hooks.slack.com/services/hidden".into()),
+        ..TaskSettings::new(
+            "Weekly report",
+            "demo:report",
+            Timing::at([time("08:30")]).on([Weekday::Monday]),
+        )
+    };
+
+    Ok(tasks::create(settings, "test").await?)
+}
+
+async fn asks_for_the_command_first(app: Application) -> laravel::Result<()> {
+    app.get(NEW)
+        .await
+        .assert_ok()
+        .assert_view_is("fobwatch::tasks.commands")
+        .assert_see("Send the sales report")
+        .assert_see_html(r#"href="http://localhost/fobwatch/tasks/new?command=demo%3Areport""#)
+        // Not allowed.
+        .assert_dont_see("migrate");
+    app.get("/fobwatch").await.assert_see("New task");
+
+    Ok(())
+}
+
+async fn shows_the_fields_of_the_command(app: Application) -> laravel::Result<()> {
+    app.get(format!("{NEW}?command=demo:report"))
+        .await
+        .assert_ok()
+        .assert_view_is("fobwatch::tasks.edit")
+        .assert_view_has("fields.0.name", "recipient")
+        .assert_view_has("fields.0.required", true)
+        .assert_view_has("form.timing.times", "09:00")
+        .assert_view_has("form.enabled", true)
+        .assert_see("Who receives it")
+        .assert_see("If you leave it blank, the command uses 7.");
+    app.get(format!("{NEW}?command=migrate"))
+        .await
+        .assert_ok()
+        .assert_see("isn't allowed");
+
+    Ok(())
+}
+
+async fn creates_a_task(app: Application) -> laravel::Result<()> {
+    app.travel_to(now());
+    let answer = app.post(NEW).form(filled_in()).await;
+    answer.assert_redirect_to("/fobwatch").assert_session_has(
+        "fobwatch_done",
+        "Saved. “Weekly report” runs next on 10 Jul 2026, 08:30, Europe/London.",
+    );
+
+    let task = Task::query().sole().await?;
+    assert_eq!(task.created_by_name.as_deref(), Some("Grace"));
+    assert_eq!(
+        task.settings()?,
+        TaskSettings {
+            arguments: Arguments::new().with("recipient", "Ada"),
+            timezone: "Europe/London".into(),
+            notify_on: NotifyOn::Failure,
+            email: Some("ada@example.com".into()),
+            ..TaskSettings::new(
+                "Weekly report",
+                "demo:report",
+                Timing::at([time("08:30"), time("17:00")]).on([Weekday::Monday, Weekday::Friday]),
+            )
+        }
+    );
+
+    let fields = with(&[
+        ("arguments[values][dry_run]", "on"),
+        ("timing[every]", "cron"),
+        ("timing[cron]", "0 9 * * 1"),
+    ]);
+    let fields: Vec<_> = fields.into_iter().filter(|(name, _)| *name != "enabled").collect();
+    app.post(NEW).form(fields).await.assert_session_has(
+        "fobwatch_done",
+        "Saved. “Weekly report” is off, so it doesn't start by itself.",
+    );
+    let task = Task::query().filter(Task::enabled.eq(false)).sole().await?;
+    assert_eq!(
+        task.arguments()?,
+        Arguments::new().with("recipient", "Ada").flag("dry_run")
+    );
+    assert_eq!(task.timing()?, Timing::cron("0 9 * * 1"));
+
+    Ok(())
+}
+
+async fn marks_each_mistake(app: Application) -> laravel::Result<()> {
+    let fields = with(&[
+        ("description", ""),
+        ("arguments[values][recipient]", ""),
+        ("arguments[values][days]", "many"),
+        ("arguments[values][api_token]", "t0ps3cret"),
+        ("timing[times]", "9 am"),
+        ("timezone", "Europe/Atlantis"),
+        ("keep_runs", "all"),
+        ("email", "ada"),
+        ("slack_webhook", "http://example.com/hidden"),
+    ]);
+    let page = app.post(NEW).form(fields).await;
+    page.assert_unprocessable()
+        .assert_view_is("fobwatch::tasks.edit")
+        .assert_see("Nothing is saved yet.")
+        // What somebody typed is still there, wrong or not.
+        .assert_view_has("form.timing.times", "9 am")
+        .assert_view_has("form.keep_runs", "all")
+        .assert_view_has("form.email", "ada")
+        .assert_view_has("fields.1.text", "many")
+        .assert_see_html("Europe/Atlantis")
+        // But not what nobody may read.
+        .assert_see("Type it again.")
+        .assert_dont_see("t0ps3cret")
+        .assert_dont_see("example.com/hidden");
+    let problems = page.view_data("problems").unwrap();
+    let fields: Vec<&String> = problems.as_object().unwrap().keys().collect();
+    assert_eq!(
+        fields,
+        [
+            "arguments.days",
+            "arguments.recipient",
+            "description",
+            "email",
+            "keep_runs",
+            "slack_webhook",
+            "timezone",
+            "timing.times",
+        ]
+    );
+    assert_eq!(Task::query().count().await?, 0);
+
+    // A form that something else than the page has sent.
+    app.post(NEW).await.assert_unprocessable();
+    app.post(NEW)
+        .form(with(&[("command", "migrate")]))
+        .await
+        .assert_unprocessable();
+    app.post(NEW)
+        .form(with(&[("timing[days]", "month")]))
+        .await
+        .assert_unprocessable();
+    app.post(NEW)
+        .form(with(&[("notify_on", "never")]))
+        .await
+        .assert_unprocessable();
+    assert_eq!(Task::query().count().await?, 0);
+
+    Ok(())
+}
+
+async fn never_shows_a_secret(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    app.get(format!("/fobwatch/tasks/{}/edit", task.id))
+        .await
+        .assert_ok()
+        .assert_see("A value is saved. Leave this blank to keep it.")
+        .assert_see("Remove the saved value")
+        .assert_dont_see("t0ps3cret")
+        .assert_dont_see("services/hidden");
+
+    Ok(())
+}
+
+async fn keeps_replaces_and_removes_a_secret(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    let address = format!("/fobwatch/tasks/{}/edit", task.id);
+    let secrets = async || -> laravel::Result<_> {
+        let settings = Task::find(task.id).await?.unwrap().settings()?;
+        let token = settings.arguments.get("api_token").map(<[String]>::to_vec);
+        Ok((token, settings.slack_webhook))
+    };
+
+    app.post(&address)
+        .form(filled_in())
+        .await
+        .assert_redirect_to("/fobwatch");
+    assert_eq!(
+        secrets().await?,
+        (
+            Some(vec!["t0ps3cret".into()]),
+            Some("https://hooks.slack.com/services/hidden".into())
+        )
+    );
+
+    let fields = with(&[
+        ("arguments[values][api_token]", "an0ther"),
+        // What is typed wins.
+        ("arguments[remove][api_token]", "on"),
+        ("slack_webhook", "https://hooks.slack.com/services/new"),
+    ]);
+    app.post(&address).form(fields).await.assert_redirect();
+    assert_eq!(
+        secrets().await?,
+        (
+            Some(vec!["an0ther".into()]),
+            Some("https://hooks.slack.com/services/new".into())
+        )
+    );
+
+    let fields = with(&[("arguments[remove][api_token]", "on"), ("remove_slack_webhook", "on")]);
+    app.post(&address).form(fields).await.assert_redirect();
+    assert_eq!(secrets().await?, (None, None));
+
+    Ok(())
+}
+
+async fn shows_what_is_saved(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    app.get(format!("/fobwatch/tasks/{}/edit", task.id))
+        .await
+        .assert_ok()
+        .assert_view_has("form.description", "Weekly report")
+        .assert_view_has("form.timezone", "Europe/London")
+        .assert_view_has("form.timing.every", "day")
+        .assert_view_has("form.timing.times", "08:30")
+        .assert_view_has("form.timing.days", "week")
+        .assert_view_has("form.timing.weekdays.0", "monday")
+        .assert_view_has("form.prevent_overlap", true)
+        .assert_view_has("form.keep_days", "30")
+        .assert_view_has("fields.0.text", "Ada")
+        .assert_view_has("fields.1.text", "3");
+    app.get("/fobwatch/tasks/999/edit").await.assert_not_found();
+
+    Ok(())
+}
+
+async fn changes_a_task(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    let address = format!("/fobwatch/tasks/{}/edit", task.id);
+    app.post(&address)
+        .form(with(&[("description", "")]))
+        .await
+        .assert_unprocessable()
+        .assert_view_has("form.email", "ada@example.com");
+    assert_eq!(Task::find(task.id).await?.unwrap().description, "Weekly report");
+
+    app.post(&address)
+        .form(with(&[("description", "Daily report"), ("timing[days]", "all")]))
+        .await
+        .assert_redirect_to("/fobwatch");
+    let task = Task::query().sole().await?;
+    assert_eq!(task.description, "Daily report");
+    assert_eq!(task.timing()?, Timing::at([time("08:30"), time("17:00")]));
+    assert!(!task.prevent_overlap);
+    assert_eq!(task.updated_by_name.as_deref(), Some("Grace"));
+
+    app.post("/fobwatch/tasks/999/edit")
+        .form(filled_in())
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+async fn gives_a_task_another_command(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    let address = format!("/fobwatch/tasks/{}/edit", task.id);
+    app.get(format!("/fobwatch/tasks/{}/command", task.id))
+        .await
+        .assert_ok()
+        .assert_see_html(&format!("{address}?command=demo%3Aexit"));
+    app.get(format!("{address}?command=demo:exit"))
+        .await
+        .assert_ok()
+        .assert_view_has("command.name", "demo:exit")
+        .assert_view_has("fields.0.name", "code")
+        .assert_view_has("form.description", "Weekly report");
+
+    app.post(&address)
+        .form(with(&[("command", "demo:exit"), ("arguments[values][code]", "3")]))
+        .await
+        .assert_redirect();
+    let task = Task::query().sole().await?;
+    assert_eq!(task.command, "demo:exit");
+    // The secret of the other command is gone.
+    assert_eq!(task.arguments()?, Arguments::new().with("code", 3));
+
+    Ok(())
+}
+
+async fn repairs_what_cannot_be_read(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    let id = task.id;
+    let address = format!("/fobwatch/tasks/{id}/edit");
+    db::query!(
+        "UPDATE fobwatch_tasks SET arguments = 'broken', slack_webhook = 'broken', timing = '{{}}' WHERE id = {id}"
+    )
+    .statement()
+    .await?;
+
+    app.get(&address)
+        .await
+        .assert_ok()
+        .assert_see("The saved arguments can't be read")
+        .assert_see("The saved Slack address can't be read")
+        .assert_see("The saved schedule can't be read")
+        .assert_view_has("form.timing.times", "");
+    app.post(&address)
+        .form(filled_in())
+        .await
+        .assert_redirect_to("/fobwatch");
+    let settings = Task::query().sole().await?.settings()?;
+    assert_eq!(settings.arguments, Arguments::new().with("recipient", "Ada"));
+    assert_eq!(settings.slack_webhook, None);
+
+    Ok(())
+}
+
+async fn keeps_a_task_whose_command_is_gone(app: Application) -> laravel::Result<()> {
+    let id = saved().await?.id;
+    db::query!("UPDATE fobwatch_tasks SET command = 'demo:gone' WHERE id = {id}")
+        .statement()
+        .await?;
+    app.get(format!("/fobwatch/tasks/{id}/edit"))
+        .await
+        .assert_ok()
+        .assert_view_has("command.name", "demo:gone")
+        .assert_see("Choose another command")
+        .assert_dont_see("t0ps3cret");
+
+    Ok(())
+}
+
+async fn shows_the_next_runs_while_filling_in(app: Application) -> laravel::Result<()> {
+    app.travel_to(now());
+    let address = "/fobwatch/tasks/preview";
+    let page = app.post(address).form(filled_in()).await;
+    page.assert_ok()
+        .assert_view_has("runs.0", "10 Jul 2026, 08:30")
+        .assert_view_has("runs.1", "10 Jul 2026, 17:00")
+        .assert_view_has("runs.2", "13 Jul 2026, 08:30")
+        .assert_see("Europe/London");
+    assert_eq!(page.view_data("runs").unwrap().as_array().unwrap().len(), 5);
+
+    app.post(address)
+        .form(with(&[("timing[times]", "")]))
+        .await
+        .assert_ok()
+        .assert_see("Give at least one time.");
+    app.post(address)
+        .form(with(&[("timezone", "Europe/Atlantis")]))
+        .await
+        .assert_ok()
+        .assert_see("Europe/Atlantis");
+
+    Ok(())
+}
+
+async fn says_that_messages_only_reach_the_log(app: Application) -> laravel::Result<()> {
+    app.get(format!("{NEW}?command=demo:clear"))
+        .await
+        .assert_view_has("only_logged.phone", true)
+        .assert_see("only writes text messages to its log");
+
+    Ok(())
+}
+
+async fn asks_before_it_deletes(app: Application) -> laravel::Result<()> {
+    let task = saved().await?;
+    let page = format!("/fobwatch/tasks/{}/delete", task.id);
+    let address = format!("/fobwatch/tasks/{}", task.id);
+    app.get(&page).await.assert_ok().assert_see("It has never run.");
+    for minute in 0..2 {
+        create!(Run {
+            task_id: task.id,
+            kind: RunKind::Manual,
+            command: &task.command,
+            command_line: &task.command,
+            due_at: now() + laravel::time::SignedDuration::from_mins(minute),
+            status: RunStatus::Succeeded,
+            finished_at: now(),
+        })
+        .await?;
+    }
+    app.get(&page)
+        .await
+        .assert_ok()
+        .assert_see("Delete “Weekly report”?")
+        .assert_see("2 runs with their output");
+    assert_eq!(Task::query().count().await?, 1);
+
+    app.delete(&address)
+        .await
+        .assert_redirect_to("/fobwatch")
+        .assert_session_has("fobwatch_done", "“Weekly report” and its history are deleted.");
+    assert_eq!((Task::query().count().await?, Run::query().count().await?), (0, 0));
+    app.delete(&address).await.assert_not_found();
+
+    Ok(())
+}
