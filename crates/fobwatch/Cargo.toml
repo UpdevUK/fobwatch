@@ -9,7 +9,8 @@ repository.workspace = true
 readme = "../../README.md"
 keywords = ["laravel", "scheduler", "cron", "dashboard", "tasks"]
 categories = ["date-and-time", "web-programming"]
-include = ["/build.rs", "/database", "/resources", "/src", "/README.md", "/LICENSE.md"]
+# The unit tests start a script in the fixtures, and without it they never end.
+include = ["/build.rs", "/database", "/resources", "/src", "/tests/fixtures", "/README.md", "/LICENSE.md"]
 
 [dependencies]
 cronexpr = "2"
