@@ -22,6 +22,8 @@ The filter **Didn't work** finds the runs that failed, took too long, couldn't s
 
 If the server of a lost run comes back, the run gets its real result. Lost runs stay in the history for at least a day, so there is time for that.
 
+The average time of a task covers all of its runs in the history, including those that failed or were stopped.
+
 ## Output
 
 The page of a run shows the command's stdout and stderr together, and updates itself while the command runs.

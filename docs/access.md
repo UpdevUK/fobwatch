@@ -25,6 +25,33 @@ let fobwatch = Fobwatch::new()
     .access(SchedulePolicy::manage, |user: &User| user.name.clone());
 ```
 
+A migration like this one adds the column:
+
+```rust,ignore
+use laravel::db::Transaction;
+
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    tx.schema()
+        .alter("users", |table| {
+            table.boolean("is_admin").default(false);
+        })
+        .await
+}
+```
+
+In the model, put `#[default]` above the field. Without it, code that creates users has to set `is_admin` every time.
+
+```rust,ignore
+#[default]
+pub is_admin: bool,
+```
+
+Nobody is an admin yet, so set the first one in the database:
+
+```sql
+update users set is_admin = true where email = 'amira@example.com';
+```
+
 The policy can live in `src/policies` or in `src/app.rs`. `Fobwatch::new()` goes into `with_providers`, as in the [installation](installation.md#register-it).
 
 Guests are redirected to your login page, which is the handler marked with `#[laravel::auth::page(login)]`. If there is none, they get a 401. Users that the policy refuses get a 403.
