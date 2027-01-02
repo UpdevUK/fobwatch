@@ -82,7 +82,7 @@ The remaining settings have defaults that suit most tasks:
 | Never run it twice at the same time | Off |
 | Run it on every server | Off |
 | Time limit in minutes | 60 |
-| How many runs to keep | 100 |
+| How many runs to keep | 100, and every scheduled run of the last hour |
 | How many days to keep them | No limit |
 | Send a message | After every run, if you enter an address |
 
@@ -90,7 +90,7 @@ A command that takes longer than an hour needs a higher limit, or none. [Runs](r
 
 ## Run it now
 
-**Save task** opens the page of the task. Press **Run now** to check that the command works, without waiting for the next Monday or Thursday. The run appears under "Runs", and a click on its time opens it. The scheduler starts the command within a few seconds, and the page shows the output as it is printed. This is a command that takes longer:
+**Save task** opens the page of the task. Press **Run now** to check that the command works, without waiting for the next Monday or Thursday. The run appears under "Runs", and a click on its time opens it. The scheduler starts the command within a few seconds, and the page of the run shows the output as it is printed. The page of the task doesn't update itself, so reload it to see the result there. This is a command that takes longer:
 
 ![A run in progress, with five lines of output, the time it has taken so far and a button to stop it](images/run-live.png)
 

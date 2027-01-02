@@ -53,7 +53,7 @@ Add the crontab line to every server. The servers coordinate through the databas
 
 1. Put the new binary next to the old one, for example as `your-app-new`, and run `./your-app-new migrate --force`. The migrations are compiled into the binary, so the old one doesn't have the new ones.
 2. Replace the binary with `mv your-app-new your-app`. Commands that are already running keep using the old one.
-3. Restart `schedule:work` and `queue:work` if you use them. Cron starts the new binary from the next minute.
+3. Restart the application, and `schedule:work` and `queue:work` if you use them. Cron starts the new binary from the next minute.
 
 If a release changes tables that the tasks use, pause the tasks first:
 

@@ -31,7 +31,7 @@ Application::configure().with_providers(|providers| {
 });
 ```
 
-Without `allow_commands`, nobody can create a task. [Access](access.md#commands) explains the patterns, and which commands are better left out.
+Replace the two patterns with the names of your own commands, which `laravel list` shows. Without `allow_commands`, or if no command matches, nobody can create a task. [Access](access.md#commands) explains the patterns, and which commands are better left out.
 
 ## Create the tables
 

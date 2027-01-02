@@ -16,7 +16,9 @@ If the scheduler is running, check the task's switch in the **On** column of the
 
 ## A run stays at "Waiting"
 
-Either the scheduler isn't running, or it has no free slot because 10 commands are already running on the server. Click "Scheduler running" to see how many commands each server is running. The filter **Waiting or running** in the history shows which ones. `FOBWATCH_MAX_PARALLEL` allows more.
+The page of a task doesn't update itself. Reload it, or open the run, whose page does.
+
+If the run is still waiting, either the scheduler isn't running, or it has no free slot because 10 commands are already running on the server. Click "Scheduler running" to see how many commands each server is running. The filter **Waiting or running** in the history shows which ones. `FOBWATCH_MAX_PARALLEL` allows more.
 
 With `FOBWATCH_PICKUP_SECONDS=0`, a manual run can take up to a minute to start. The same goes for the first run after you start `schedule:work`.
 
@@ -31,14 +33,14 @@ With `FOBWATCH_PICKUP_SECONDS=0`, a manual run can take up to a minute to start.
 
 A 403 means that you don't have access. Outside the `local` environment, nobody does until you set [`access`](access.md).
 
-A 404 means that the provider isn't registered in `src/app.rs`, or that `FOBWATCH_PATH` isn't what you expect.
+A 404 means that the provider isn't registered in `src/app.rs`, that the application hasn't been restarted since you added it, or that `FOBWATCH_PATH` isn't what you expect.
 
 ## "Couldn't start"
 
 The page of the run has the reason. Common ones are:
 
 - **The command isn't allowed here.** It was removed from `allow_commands`.
-- **The application has no command called …** It was removed or renamed in a release.
+- **The application has no command called …** It was removed or renamed in a release. If you have only just added it, wait for the next full minute and run it again, because until then the scheduler uses the old build.
 - **Its arguments can't be read.** [`APP_KEY` has changed](deployment.md#the-application-key).
 - An argument is missing or invalid, because the command has changed. Edit the task and fix it.
 
