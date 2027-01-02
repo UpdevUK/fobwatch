@@ -17,7 +17,7 @@ use crate::timing::find_zone;
 ///     });
 /// ```
 ///
-/// [`with_config`]: laravel::foundation::ApplicationBuilder::with_config
+/// [`with_config`]: https://docs.rs/laravel-rust/0.7.0/laravel/foundation/struct.ApplicationBuilder.html#method.with_config
 #[derive(Debug, Clone, Section)]
 #[non_exhaustive]
 pub struct FobwatchConfig {

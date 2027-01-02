@@ -1,7 +1,7 @@
 //! Messages about runs, by email, as a text message and to Slack.
 //!
 //! Each task says who gets them and for which results. They go through the queue of the application, so they need a
-//! [worker](laravel::queue), and use its settings for mail and text messages. A test can look for them:
+//! [worker], and use its settings for mail and text messages. A test can look for them:
 //!
 //! ```
 //! use fobwatch::notifications::RunReport;
@@ -15,6 +15,8 @@
 //! });
 //! # }
 //! ```
+//!
+//! [worker]: https://docs.rs/laravel-rust/0.7.0/laravel/queue/
 
 use std::time::Duration;
 
